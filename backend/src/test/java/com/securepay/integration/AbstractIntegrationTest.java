@@ -1,0 +1,47 @@
+package com.securepay.integration;
+
+import java.security.SecureRandom;
+import java.util.Base64;
+
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+@SpringBootTest
+@Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+public abstract class AbstractIntegrationTest {
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer postgres =
+            new PostgreSQLContainer("postgres:17")
+                    .withDatabaseName("securepay_test")
+                    .withUsername("test_user")
+                    .withPassword("test_password");
+
+    private static final String JWT_SECRET = generateJwtSecret();
+
+    @DynamicPropertySource
+    static void configureProperties(DynamicPropertyRegistry registry) {
+
+        registry.add("securepay.jwt.secret", () -> JWT_SECRET);
+        registry.add("securepay.jwt.expiration-seconds", () -> 900);
+        registry.add("securepay.jwt.issuer", () -> "securepay");
+        registry.add("securepay.jwt.audience", () -> "securepay-api");
+    }
+
+    private static String generateJwtSecret() {
+
+        byte[] key = new byte[32];
+
+        new SecureRandom().nextBytes(key);
+
+        return Base64.getEncoder().encodeToString(key);
+    }
+}
