@@ -27,8 +27,7 @@ public class GlobalExceptionHandler {
                 HttpStatus.CONFLICT,
                 ex.getMessage(),
                 request,
-                Map.of()
-        );
+                Map.of());
     }
 
     @ExceptionHandler(InvalidCredentialsException.class)
@@ -40,8 +39,7 @@ public class GlobalExceptionHandler {
                 HttpStatus.UNAUTHORIZED,
                 ex.getMessage(),
                 request,
-                Map.of()
-        );
+                Map.of());
     }
 
     @ExceptionHandler(InvalidPasswordException.class)
@@ -53,8 +51,7 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST,
                 ex.getMessage(),
                 request,
-                Map.of()
-        );
+                Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -66,19 +63,15 @@ public class GlobalExceptionHandler {
 
         ex.getBindingResult()
                 .getFieldErrors()
-                .forEach(error ->
-                        errors.putIfAbsent(
-                                error.getField(),
-                                error.getDefaultMessage()
-                        )
-                );
+                .forEach(error -> errors.putIfAbsent(
+                        error.getField(),
+                        error.getDefaultMessage()));
 
         return buildResponse(
                 HttpStatus.BAD_REQUEST,
                 "Request validation failed",
                 request,
-                errors
-        );
+                errors);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -90,8 +83,19 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST,
                 "Malformed or invalid request body",
                 request,
-                Map.of()
-        );
+                Map.of());
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleUserNotFound(
+            UserNotFoundException ex,
+            HttpServletRequest request) {
+
+        return buildResponse(
+                HttpStatus.NOT_FOUND,
+                ex.getMessage(),
+                request,
+                Map.of());
     }
 
     private ResponseEntity<ErrorResponse> buildResponse(
@@ -106,8 +110,7 @@ public class GlobalExceptionHandler {
                 status.getReasonPhrase(),
                 message,
                 request.getRequestURI(),
-                validationErrors
-        );
+                validationErrors);
 
         return ResponseEntity
                 .status(status)
