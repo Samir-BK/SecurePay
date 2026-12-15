@@ -9,6 +9,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class FundingRequestTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "1.0", "1.00", "1.0000", "1E+0", "0.1E+1"})
+    void shouldKeepStableFingerprintForEquivalentDecimalsAndDifferentKeys(String amount) {
+        UUID actor = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID destination = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        var request = new FundingRequest(destination, new BigDecimal(amount), "key");
+        assertThat(java.util.HexFormat.of().formatHex(request.hash(actor))).isEqualTo("15a867c87f0d15005dc6e78ead0f78e4a0212767280cccf72b6fb4b3aa74add1");
+        assertThat(request.hash(actor)).containsExactly(new FundingRequest(destination, new BigDecimal(amount), "another-key").hash(actor));
+    }
+
     @Test
     void shouldCanonicalizeEquivalentAmountsAndSeparateRequests() {
         UUID actor = UUID.randomUUID();
