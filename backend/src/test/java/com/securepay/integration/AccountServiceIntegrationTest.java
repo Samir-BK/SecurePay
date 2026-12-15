@@ -41,6 +41,70 @@ class AccountServiceIntegrationTest extends AbstractIntegrationTest {
         owner = users.saveAndFlush(new User("Test", "Owner", "owner@example.com", "hash"));
     }
 
+    @Autowired private javax.sql.DataSource dataSource;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"status = 'SUSPENDED'", "role = 'ADMIN'"})
+    void shouldWaitForConcurrentEligibilityChangeBeforeCreating(String change) throws Exception {
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var started = new java.util.concurrent.CountDownLatch(1);
+        try (var connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (var update = connection.prepareStatement("UPDATE users SET " + change + " WHERE id = ?")) {
+                    update.setObject(1, owner.getId());
+                    update.executeUpdate();
+                }
+                var result = executor.submit(() -> {
+                    started.countDown();
+                    return service.createAccount(owner.getId());
+                });
+                assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThrows(java.util.concurrent.TimeoutException.class,
+                        () -> result.get(500, java.util.concurrent.TimeUnit.MILLISECONDS));
+                connection.commit();
+                var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                        () -> result.get(10, java.util.concurrent.TimeUnit.SECONDS));
+                assertThat(failure.getCause()).isInstanceOf(AccessDeniedException.class);
+                assertThat(accounts.count()).isZero();
+            } finally {
+                connection.rollback();
+            }
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void shouldRecoverFromConcurrentAccountNumberCollision() throws Exception {
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var ready = new java.util.concurrent.CyclicBarrier(2);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        AccountNumberGenerator generator = mock(AccountNumberGenerator.class);
+        when(generator.generate()).thenAnswer(call -> {
+            if (calls.incrementAndGet() <= 2) {
+                ready.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return NUMBER;
+            }
+            return "00000000000000000002";
+        });
+        AccountService concurrentService = new AccountService(accounts, users, generator, transactions);
+        try {
+            var first = executor.submit(() -> concurrentService.createAccount(owner.getId()));
+            var second = executor.submit(() -> concurrentService.createAccount(owner.getId()));
+            var a = first.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            var b = second.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(a.id()).isNotEqualTo(b.id());
+            assertThat(a.accountNumber()).isNotEqualTo(b.accountNumber());
+            assertThat(accounts.count()).isEqualTo(2);
+            assertThat(calls.get()).isEqualTo(3);
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
     @Test
     void shouldPersistAndReturnOnlyOwnedAccounts() {
         var first = service.createAccount(owner.getId());

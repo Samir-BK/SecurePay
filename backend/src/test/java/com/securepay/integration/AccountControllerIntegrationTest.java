@@ -81,6 +81,16 @@ class AccountControllerIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void shouldReturnStructured400ForMalformedAccountId() throws Exception {
+        mvc.perform(authorized(get("/api/accounts/not-a-uuid")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Invalid request parameter"))
+                .andExpect(jsonPath("$.path").value("/api/accounts/not-a-uuid"))
+                .andExpect(jsonPath("$.validationErrors").isMap());
+    }
+
+    @Test
     void shouldReturnEmptyList() throws Exception {
         mvc.perform(authorized(get("/api/accounts")))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
@@ -122,7 +132,7 @@ class AccountControllerIntegrationTest extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"MISSING", "INVALID", "ADMIN", "SUSPENDED"})
+    @ValueSource(strings = {"MISSING", "INVALID", "ADMIN", "SUSPENDED", "DISABLED", "DELETED", "ROLE_CHANGED"})
     void shouldProtectAllEndpoints(String scenario) throws Exception {
         String id = JsonPath.read(create(), "$.id");
         int expected = 401;
@@ -130,8 +140,13 @@ class AccountControllerIntegrationTest extends AbstractIntegrationTest {
             jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", owner.getId());
             token = login(owner.getEmail());
             expected = 403;
-        } else if (scenario.equals("SUSPENDED")) {
-            jdbc.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", owner.getId());
+        } else if (scenario.equals("SUSPENDED") || scenario.equals("DISABLED")) {
+            jdbc.update("UPDATE users SET status = ? WHERE id = ?", scenario, owner.getId());
+        } else if (scenario.equals("DELETED")) {
+            accounts.deleteAll();
+            users.deleteById(owner.getId());
+        } else if (scenario.equals("ROLE_CHANGED")) {
+            jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", owner.getId());
         }
         for (MockHttpServletRequestBuilder request : new MockHttpServletRequestBuilder[] {
                 post("/api/accounts"), get("/api/accounts"), get("/api/accounts/" + id)}) {
@@ -140,7 +155,7 @@ class AccountControllerIntegrationTest extends AbstractIntegrationTest {
             }
             mvc.perform(request).andExpect(status().is(expected));
         }
-        assertThat(accounts.count()).isEqualTo(1);
+        assertThat(accounts.count()).isEqualTo(scenario.equals("DELETED") ? 0 : 1);
     }
 
     @Test

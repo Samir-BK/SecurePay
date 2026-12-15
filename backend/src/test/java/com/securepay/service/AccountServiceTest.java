@@ -41,6 +41,7 @@ class AccountServiceTest {
         when(user.getRole()).thenReturn(Role.CUSTOMER);
         when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
         when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.findByIdForAccountCreation(userId)).thenReturn(Optional.of(user));
         when(transactions.getTransaction(any())).thenAnswer(call -> {
             TransactionDefinition definition = call.getArgument(0);
             assertThat(definition.getPropagationBehavior())
@@ -83,6 +84,19 @@ class AccountServiceTest {
     }
 
     @Test
+    void shouldNotRetryDifferentConstraintsOrSqlStates() {
+        when(numbers.generate()).thenReturn("00000000000000000001");
+        for (String[] failure : new String[][] {
+                {"23505", "other_unique_constraint"}, {"23514", "uk_bank_accounts_account_number"}}) {
+            reset(accounts);
+            when(accounts.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("failure",
+                    new ConstraintViolationException("failure", new SQLException("failure", failure[0]), failure[1])));
+            assertThrows(DataIntegrityViolationException.class, () -> service.createAccount(userId));
+            verify(accounts).saveAndFlush(any());
+        }
+    }
+
+    @Test
     void shouldUseOwnershipQueriesAndHideMissingAccounts() {
         UUID accountId = UUID.randomUUID();
         when(accounts.findAllByUserId(userId)).thenReturn(List.of());
@@ -94,7 +108,7 @@ class AccountServiceTest {
 
     @Test
     void shouldRejectMissingOwner() {
-        when(users.findById(userId)).thenReturn(Optional.empty());
+        when(users.findByIdForAccountCreation(userId)).thenReturn(Optional.empty());
         assertThrows(UserNotFoundException.class, () -> service.createAccount(userId));
         verifyNoInteractions(accounts, numbers);
     }
@@ -105,6 +119,7 @@ class AccountServiceTest {
         when(user.getRole()).thenReturn(Role.ADMIN);
         when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
         when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.findByIdForAccountCreation(userId)).thenReturn(Optional.of(user));
         assertThrows(AccessDeniedException.class, () -> service.createAccount(userId));
         assertThrows(AccessDeniedException.class, () -> service.listAccounts(userId));
         assertThrows(AccessDeniedException.class, () -> service.getAccount(userId, UUID.randomUUID()));

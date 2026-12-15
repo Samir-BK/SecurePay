@@ -50,7 +50,9 @@ public class AccountService {
         for (int attempt = 0; attempt < MAX_CREATION_ATTEMPTS; attempt++) {
             try {
                 return creationTransaction.execute(tx -> {
-                    User owner = requireActiveCustomer(userId);
+                    // Hold eligibility stable until this attempt commits or rolls back.
+                    User owner = requireActiveCustomer(users.findByIdForAccountCreation(userId)
+                            .orElseThrow(UserNotFoundException::new));
                     BankAccount account = new BankAccount(owner, numbers.generate());
                     return AccountMapper.toResponse(accounts.saveAndFlush(account));
                 });
@@ -79,7 +81,10 @@ public class AccountService {
     }
 
     private User requireActiveCustomer(UUID userId) {
-        User user = users.findById(userId).orElseThrow(UserNotFoundException::new);
+        return requireActiveCustomer(users.findById(userId).orElseThrow(UserNotFoundException::new));
+    }
+
+    private User requireActiveCustomer(User user) {
         if (user.getRole() != Role.CUSTOMER || user.getStatus() != UserStatus.ACTIVE) {
             throw new AccessDeniedException("An active CUSTOMER account is required");
         }
