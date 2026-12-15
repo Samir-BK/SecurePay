@@ -41,7 +41,9 @@ final class PaymentAcceptance {
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
-    UUID accept(UUID actorId, PaymentType type, UUID source, UUID destination,
+    record Accepted(UUID id, boolean created) {}
+
+    Accepted accept(UUID actorId, PaymentType type, UUID source, UUID destination,
             BigDecimal amount, String key, byte[] hash) {
         try {
             return transaction.execute(tx -> save(actorId, type, source, destination, amount, key, hash));
@@ -52,7 +54,7 @@ final class PaymentAcceptance {
         }
     }
 
-    private UUID save(UUID actorId, PaymentType type, UUID sourceId, UUID destinationId,
+    private Accepted save(UUID actorId, PaymentType type, UUID sourceId, UUID destinationId,
             BigDecimal amount, String key, byte[] hash) {
         var actor = users.findByIdForPaymentPosting(actorId)
                 .orElseThrow(() -> new AccessDeniedException("Eligible payment actor is required"));
@@ -65,7 +67,7 @@ final class PaymentAcceptance {
         var existing = payments.findByInitiatedByIdAndTypeAndIdempotencyKey(actorId, type, key);
         if (existing.isPresent()) {
             if (!MessageDigest.isEqual(existing.get().getRequestHash(), hash)) throw new IdempotencyConflictException();
-            return existing.get().getId();
+            return new Accepted(existing.get().getId(), false);
         }
         BankAccount source = null;
         BankAccount destination;
@@ -80,7 +82,7 @@ final class PaymentAcceptance {
         } else {
             destination = accounts.findById(destinationId).orElseThrow(AccountNotFoundException::new);
         }
-        return payments.saveAndFlush(new Payment(actor, type, source, destination, amount, key, hash)).getId();
+        return new Accepted(payments.saveAndFlush(new Payment(actor, type, source, destination, amount, key, hash)).getId(), true);
     }
 
     private boolean isIdempotencyCollision(Throwable error) {
