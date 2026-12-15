@@ -96,3 +96,20 @@ Offset pagination has deterministic tie ordering, but separate requests do not s
 a snapshot: concurrent inserts can shift page boundaries. Deep offsets and exact
 counts may be expensive. There are no rate limits, recovery workers, application-
 specific lock timeouts, Kafka, fraud detection, or frontend changes in this milestone.
+
+## Phase 4 completion and verification
+
+The completed Phase 4 backend includes the payment persistence model, customer/system
+ledger accounts, immutable balanced journals, simulated funding, customer transfers,
+shared durable acceptance/posting, and the endpoints above. V1/V2/V3 are preserved.
+Acceptance commits independently of posting; posting atomically updates balances,
+ledger, terminal payment state and outbox. Only SQLSTATE 40P01/40001 trigger bounded
+whole-posting retries (three attempts). Journal consistency and balance reconciliation
+are also checked by PostgreSQL at commit, not only in Java.
+
+Full-suite verification on 2026-12-15: **298 passing tests; zero failures, errors or
+skips**, including MockMvc/PostgreSQL cases and a real TCP HTTP smoke. See the
+[financial integrity review](financial-integrity-review.md) for evidence and technical
+debt. Deployment role separation, fingerprint compatibility, recovery automation and
+scaling of reconciliation/offset counts remain outstanding. Kafka publishing, fraud
+detection and frontend functionality are future phases, not implemented API features.

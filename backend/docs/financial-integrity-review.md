@@ -15,7 +15,7 @@ FinancialHttpSmokeTest now provides that regression test.
 | Authorization | JWT signature/claims and current database user checks; authenticated actor binding; CUSTOMER/ADMIN separation; source ownership checked at acceptance and posting; owned-source/owned-destination payment visibility; scoped ledger history; 401/403/404 checks over real HTTP. |
 | Transactions | Durable intent and separate posting transactions; financial rows, both balances, completion and event share one posting transaction; terminal replay does not write; existing rollback/commit-failure regressions remain in the full suite. |
 | Precision | BigDecimal without rounding, cent/size validation, nonnegative balance and overflow checks; V3 numeric checks reject direct-SQL fractional cents; smoke transfers EUR 25.30 exactly. |
-| Concurrency | Payment write lock, shared user locks in PostgreSQL UUID order, sorted account locks; transfer acceptance also orders shared account locks before FK checks; three whole-posting retries for SQLSTATE 40P01/40001. Existing simultaneous spending, opposite-direction and duplicate recovery tests are retained. |
+| Concurrency | Payment write lock, shared user locks in PostgreSQL UUID order, sorted account locks; transfer acceptance also orders shared account locks before FK checks; at most three whole-posting attempts for SQLSTATE 40P01/40001. Existing simultaneous spending, opposite-direction and duplicate recovery tests are retained. |
 | Idempotency | Actor/type/key uniqueness, normalized SHA-256 request fingerprint, conflict on changed data, authorization on replay, immutable terminal states and identity, unique journal/payment linkage. HTTP replay returns the same resource with no extra money, journal or event. |
 | Accounting | Two matching debit/credit lines, completed-payment/journal consistency, immutable sealed journals, ledger/customer balance reconciliation and database commit-time checks. Independent smoke queries verify these invariants after HTTP requests. |
 | Exposure | DTO field allowlists, bounded fixed-order pages, generic infrastructure errors, no user entities/hashes/keys/versions/outbox contents in payment responses. Smoke credentials are generated in memory and never logged. |
@@ -79,8 +79,8 @@ Run the full regression suite with `./mvnw test`. Both require Java 21 and Docke
   database/server instance, alongside the concurrency, idempotency, precision,
   authorization, rollback, migration, and constraint regressions.
 - `git diff --check` passed; migration files were not modified.
-- This milestone adds only the smoke regression and this review report. Existing
-  uncommitted lifecycle/API work was preserved; no production fix was justified.
+- Milestone 4.7 added only the smoke regression and this review report. Existing
+  lifecycle/API work was preserved; no production fix was justified.
 
 ## Remaining limitations
 
@@ -105,3 +105,15 @@ Run the full regression suite with `./mvnw test`. Both require Java 21 and Docke
   provisioning is an operator concern; there is no public grant-admin endpoint.
 - Fee/split journals, reservations, reversals, event publishing, and fraud decisions
   remain outside the implemented scope.
+
+## Phase 4 finalization (Milestone 4.8)
+
+The [project README](../../README.md), [account documentation](account-management.md),
+and [payment API contract](payment-api.md) now describe the completed Phase 4 backend
+and the 298-test baseline. Existing Flyway migration contents are preserved. The
+current ledger schema is defined in
+[V3](../src/main/resources/db/migration/V3__create_payment_ledger.sql).
+
+Kafka/outbox publishing, fraud detection and React/TypeScript frontend functionality
+are explicitly future phases. The debt listed above remains outstanding; completion
+of this educational backend phase does not imply those systems are operational.

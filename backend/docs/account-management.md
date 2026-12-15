@@ -1,4 +1,4 @@
-# Phase 3: Account management
+# Account management (Phase 3 foundation, updated through Phase 4)
 
 Implemented layers: Flyway migration, entity and enum, repositories, response DTO,
 mapper, SecureRandom account number generator, service, controller, exception handling,
@@ -37,7 +37,8 @@ Security-filter responses do not necessarily use ErrorResponse.
 
 ## Database schema
 
-Flyway owns schema creation; Hibernate uses `ddl-auto=validate`. V1 remains unchanged.
+Flyway owns schema creation; Hibernate uses `ddl-auto=validate`. V1 and V2 remain
+unchanged; V3 adds the payment ledger and tighter balance constraints.
 V2 is `src/main/resources/db/migration/V2__create_bank_accounts_table.sql`.
 
 | Column | Type | Rules |
@@ -46,7 +47,7 @@ V2 is `src/main/resources/db/migration/V2__create_bank_accounts_table.sql`.
 | user_id | UUID | NOT NULL, references users(id), ON DELETE RESTRICT |
 | account_number | VARCHAR(20) | NOT NULL, UNIQUE, exactly 20 ASCII digits |
 | currency | VARCHAR(3) | NOT NULL, default EUR, CHECK EUR only |
-| balance | NUMERIC(19,2) | NOT NULL, default 0.00, nonnegative, NaN prohibited |
+| balance | NUMERIC (V3) | NOT NULL, default 0.00, finite/nonnegative, at most 17 integer and 2 fractional digits |
 | status | VARCHAR(20) | NOT NULL, default ACTIVE; ACTIVE/FROZEN/CLOSED only |
 | created_at | TIMESTAMPTZ | NOT NULL, default CURRENT_TIMESTAMP |
 | updated_at | TIMESTAMPTZ | NOT NULL, default CURRENT_TIMESTAMP, >= created_at |
@@ -54,15 +55,18 @@ V2 is `src/main/resources/db/migration/V2__create_bank_accounts_table.sql`.
 
 One user can own multiple accounts. Primary-key and unique-number constraints create
 indexes; `idx_bank_accounts_user_id` supports owner queries. Account numbers are internal
-identifiers, not IBANs. Closed account numbers remain unique and are not recycled.
+identifiers, not IBANs. Existing closed accounts retain their unique numbers; no
+account deletion or number recycling API exists.
 The schema itself does not enforce CUSTOMER role or active ownership; the service does.
 
 BankAccount maps the owner as a lazy ManyToOne without cascading user changes/deletion.
 Ownership, number, and currency are not updatable through entity mappings. Lifecycle
 callbacks maintain timestamps for JPA writes; database defaults only apply at insertion.
 Balances use BigDecimal. The setter rejects negative/overflow values and fractional
-cents instead of rounding. PostgreSQL NUMERIC can round excess decimal places in direct
-SQL writes, so callers bypassing the entity must enforce monetary input rules themselves.
+cents instead of rounding. V3 removes the numeric typmod and adds explicit bounds/scale
+checks so direct SQL fractional cents are rejected instead of rounded. Deferred checks
+require balances to match customer ledger history; unjournaled balance changes fail.
+Account creation now saves its customer ledger account in the same transaction.
 
 ## Transactions, retries, and concurrency
 
@@ -87,9 +91,9 @@ and ownership-scoped repository queries.
 
 Run `./mvnw test` from backend with Java 21 and Docker available. AbstractIntegrationTest
 starts PostgreSQL 17 and supplies temporary random JWT configuration. Flyway applies
-V1 and V2; Hibernate validates entity mappings.
+V1, V2 and V3; Hibernate validates entity mappings.
 
-Full-suite verification on 2026-12-15: **103 tests; 0 failures, 0 errors, 0 skipped**.
+Full-suite verification on 2026-12-15: **298 tests; 0 failures, 0 errors, 0 skipped**.
 Coverage includes persistence/defaults, precision, database constraints, lazy ownership,
 optimistic locking, ownership isolation, real collision rollback/recovery and bounded
 exhaustion, simultaneous number collisions, concurrent suspension/role changes, safe
@@ -99,17 +103,30 @@ PostgreSQL regression cases, then verified with the locking fix.
 
 ## Known limitations and scope
 
-- No funding, transfers, account status modification endpoints, or transaction ledger.
+- Funding, transfers, double-entry accounting and paginated ledger history are now
+  implemented; see [payment API](payment-api.md) and [financial review](financial-integrity-review.md).
+  Account status modification APIs are still not implemented.
 - Creation commits independently of caller transactions. Do not treat it as an atomic
   step within a larger transaction; callers holding a write lock on the same owner can
   block the nested creation transaction. REQUIRES_NEW also needs another pool connection
   when invoked inside a transaction.
-- Owner locks may wait behind long-running updates; no application-specific lock timeout
-  or deadlock retry policy is configured.
+- Owner locks may wait behind long-running updates. Account creation has no
+  application-specific lock timeout or deadlock retry policy; payment posting separately
+  permits at most three total attempts for deadlock/serialization failures.
 - Lists are unpaginated, and account creation has no quota, rate limit, or idempotency key.
   Repeating a successful POST creates another account.
 - Revocation does not cancel a read request already past its eligibility check.
-- Filter-level authentication errors retain Spring Security's response conventions;
-  unexpected infrastructure failures do not have account-specific error mapping.
+- Persistence availability failures use safe 503 responses. Filter-level authentication
+  errors retain Spring Security's existing response format.
 - Unit and integration tests verify behavior, not exhaustive production load, connection
   pool saturation, or every possible transaction interleaving.
+
+## Phase 4 integration
+
+The ledger is the accounting history; bank_accounts.balance remains a transactionally
+maintained projection. Customer ledger entries debit outgoing value and credit incoming
+value. Financial POSTs require scoped idempotency keys; ordinary account creation still
+does not. Payment lists and account transaction history are paginated; the original
+account list remains unpaginated. The full suite includes a real HTTP smoke with
+isolated PostgreSQL and generated credentials, plus database reconciliation checks.
+Kafka publishing, fraud detection and frontend functionality remain future phases.
