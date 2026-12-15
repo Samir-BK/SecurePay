@@ -38,6 +38,7 @@ class AccountControllerIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        jdbc.update("DELETE FROM ledger_accounts WHERE bank_account_id IS NOT NULL");
         accounts.deleteAll();
         users.deleteAll();
         owner = users.saveAndFlush(new User("Test", "Customer", "customer@example.com",
@@ -143,7 +144,8 @@ class AccountControllerIntegrationTest extends AbstractIntegrationTest {
         } else if (scenario.equals("SUSPENDED") || scenario.equals("DISABLED")) {
             jdbc.update("UPDATE users SET status = ? WHERE id = ?", scenario, owner.getId());
         } else if (scenario.equals("DELETED")) {
-            accounts.deleteAll();
+            jdbc.update("DELETE FROM ledger_accounts WHERE bank_account_id IS NOT NULL");
+        accounts.deleteAll();
             users.deleteById(owner.getId());
         } else if (scenario.equals("ROLE_CHANGED")) {
             jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", owner.getId());
