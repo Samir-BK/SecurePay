@@ -14,6 +14,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.securepay.dto.response.AccountResponse;
 import com.securepay.entity.BankAccount;
+import com.securepay.entity.LedgerAccount;
+import com.securepay.repository.LedgerAccountRepository;
 import com.securepay.entity.User;
 import com.securepay.enums.Role;
 import com.securepay.enums.UserStatus;
@@ -32,12 +34,15 @@ public class AccountService {
 
     private final BankAccountRepository accounts;
     private final UserRepository users;
+    private final LedgerAccountRepository ledgerAccounts;
     private final AccountNumberGenerator numbers;
     private final TransactionTemplate creationTransaction;
 
     public AccountService(BankAccountRepository accounts, UserRepository users,
-            AccountNumberGenerator numbers, PlatformTransactionManager transactionManager) {
+            AccountNumberGenerator numbers, PlatformTransactionManager transactionManager,
+            LedgerAccountRepository ledgerAccounts) {
         this.accounts = accounts;
+        this.ledgerAccounts = ledgerAccounts;
         this.users = users;
         this.numbers = numbers;
         this.creationTransaction = new TransactionTemplate(transactionManager);
@@ -54,7 +59,9 @@ public class AccountService {
                     User owner = requireActiveCustomer(users.findByIdForAccountCreation(userId)
                             .orElseThrow(UserNotFoundException::new));
                     BankAccount account = new BankAccount(owner, numbers.generate());
-                    return AccountMapper.toResponse(accounts.saveAndFlush(account));
+                    BankAccount saved = accounts.saveAndFlush(account);
+                    ledgerAccounts.saveAndFlush(LedgerAccount.forCustomer(saved));
+                    return AccountMapper.toResponse(saved);
                 });
             } catch (DataIntegrityViolationException ex) {
                 if (!isAccountNumberCollision(ex)) {
