@@ -4,10 +4,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
 
-final class LedgerMoney {
+public final class LedgerMoney {
     private LedgerMoney() {}
 
-    static BigDecimal positive(BigDecimal amount) {
+    public static BigDecimal positive(BigDecimal amount) {
         BigDecimal value = Objects.requireNonNull(amount, "Amount is required")
                 .setScale(2, RoundingMode.UNNECESSARY);
         if (value.signum() <= 0 || value.precision() > 19) {

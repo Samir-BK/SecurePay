@@ -21,4 +21,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForAccountCreation(@Param("id") UUID id);
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findByIdForPaymentPosting(@Param("id") UUID id);
 }
