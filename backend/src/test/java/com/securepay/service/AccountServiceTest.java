@@ -26,6 +26,7 @@ import com.securepay.enums.UserStatus;
 import com.securepay.exception.*;
 import com.securepay.repository.BankAccountRepository;
 import com.securepay.repository.UserRepository;
+import com.securepay.repository.LedgerAccountRepository;
 
 class AccountServiceTest {
     private final BankAccountRepository accounts = mock(BankAccountRepository.class);
@@ -33,6 +34,7 @@ class AccountServiceTest {
     private final AccountNumberGenerator numbers = mock(AccountNumberGenerator.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final UUID userId = UUID.randomUUID();
+    private final LedgerAccountRepository ledgerAccounts = mock(LedgerAccountRepository.class);
     private AccountService service;
 
     @BeforeEach
@@ -48,19 +50,38 @@ class AccountServiceTest {
                     .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             return mock(TransactionStatus.class);
         });
-        service = new AccountService(accounts, users, numbers, transactions);
+        service = new AccountService(accounts, users, numbers, transactions, ledgerAccounts);
     }
 
     @Test
     void shouldCreateWithSafeDefaultsAndMapResponse() {
         when(numbers.generate()).thenReturn("00000000000000000001");
-        when(accounts.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        when(accounts.saveAndFlush(any())).thenAnswer(call -> {
+            BankAccount account = call.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(account, "id", UUID.randomUUID());
+            return account;
+        });
         var response = service.createAccount(userId);
         assertThat(response.accountNumber()).isEqualTo("00000000000000000001");
         assertThat(response.balance()).isEqualByComparingTo("0.00");
         assertThat(response.currency()).isEqualTo("EUR");
         assertThat(response.status().name()).isEqualTo("ACTIVE");
         verify(transactions).commit(any());
+    }
+
+    @Test
+    void shouldRollbackBankAccountWhenLedgerProvisioningFails() {
+        when(numbers.generate()).thenReturn("00000000000000000001");
+        when(accounts.saveAndFlush(any())).thenAnswer(call -> {
+            BankAccount account = call.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(account, "id", UUID.randomUUID());
+            return account;
+        });
+        when(ledgerAccounts.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("ledger failure"));
+        assertThrows(DataIntegrityViolationException.class, () -> service.createAccount(userId));
+        verify(transactions).rollback(any());
+        verify(transactions, never()).commit(any());
+        verify(numbers).generate();
     }
 
     @Test
