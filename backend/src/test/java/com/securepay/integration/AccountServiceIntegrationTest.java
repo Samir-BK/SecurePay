@@ -22,10 +22,12 @@ import com.securepay.exception.AccountNotFoundException;
 import com.securepay.exception.UserNotFoundException;
 import com.securepay.repository.BankAccountRepository;
 import com.securepay.repository.UserRepository;
+import com.securepay.repository.LedgerAccountRepository;
 import com.securepay.service.AccountNumberGenerator;
 import com.securepay.service.AccountService;
 
 class AccountServiceIntegrationTest extends AbstractIntegrationTest {
+    @Autowired private LedgerAccountRepository ledgerAccounts;
     @Autowired private AccountService service;
     @Autowired private BankAccountRepository accounts;
     @Autowired private UserRepository users;
@@ -36,6 +38,7 @@ class AccountServiceIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        jdbc.update("DELETE FROM ledger_accounts WHERE bank_account_id IS NOT NULL");
         accounts.deleteAll();
         users.deleteAll();
         owner = users.saveAndFlush(new User("Test", "Owner", "owner@example.com", "hash"));
@@ -89,7 +92,7 @@ class AccountServiceIntegrationTest extends AbstractIntegrationTest {
             }
             return "00000000000000000002";
         });
-        AccountService concurrentService = new AccountService(accounts, users, generator, transactions);
+        AccountService concurrentService = new AccountService(accounts, users, generator, transactions, ledgerAccounts);
         try {
             var first = executor.submit(() -> concurrentService.createAccount(owner.getId()));
             var second = executor.submit(() -> concurrentService.createAccount(owner.getId()));
@@ -103,6 +106,18 @@ class AccountServiceIntegrationTest extends AbstractIntegrationTest {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    void shouldAtomicallyRollbackFailedLedgerProvisioning() {
+        long before = accounts.count();
+        LedgerAccountRepository failing = mock(LedgerAccountRepository.class);
+        when(failing.saveAndFlush(any())).thenThrow(new org.springframework.dao.DataIntegrityViolationException("ledger failure"));
+        AccountService failingService = new AccountService(accounts, users, new AccountNumberGenerator(), transactions, failing);
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> failingService.createAccount(owner.getId()));
+        assertThat(accounts.count()).isEqualTo(before);
+        assertThat(ledgerAccounts.findAll()).noneMatch(a -> a.getBankAccount() != null);
     }
 
     @Test
@@ -151,7 +166,7 @@ class AccountServiceIntegrationTest extends AbstractIntegrationTest {
         accounts.saveAndFlush(new BankAccount(owner, NUMBER));
         AccountNumberGenerator generator = mock(AccountNumberGenerator.class);
         when(generator.generate()).thenReturn(NUMBER, "00000000000000000002");
-        AccountService retryService = new AccountService(accounts, users, generator, transactions);
+        AccountService retryService = new AccountService(accounts, users, generator, transactions, ledgerAccounts);
         var created = retryService.createAccount(owner.getId());
         assertThat(created.accountNumber()).isEqualTo("00000000000000000002");
         assertThat(accounts.count()).isEqualTo(2);
@@ -163,7 +178,7 @@ class AccountServiceIntegrationTest extends AbstractIntegrationTest {
         accounts.saveAndFlush(new BankAccount(owner, NUMBER));
         AccountNumberGenerator generator = mock(AccountNumberGenerator.class);
         when(generator.generate()).thenReturn(NUMBER);
-        AccountService retryService = new AccountService(accounts, users, generator, transactions);
+        AccountService retryService = new AccountService(accounts, users, generator, transactions, ledgerAccounts);
         assertThrows(AccountCreationException.class, () -> retryService.createAccount(owner.getId()));
         verify(generator, times(5)).generate();
         assertThat(accounts.count()).isEqualTo(1);
@@ -175,7 +190,7 @@ class AccountServiceIntegrationTest extends AbstractIntegrationTest {
         accounts.saveAndFlush(new BankAccount(owner, NUMBER));
         AccountNumberGenerator generator = mock(AccountNumberGenerator.class);
         when(generator.generate()).thenReturn(NUMBER, "00000000000000000002");
-        AccountService retryService = new AccountService(accounts, users, generator, transactions);
+        AccountService retryService = new AccountService(accounts, users, generator, transactions, ledgerAccounts);
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {
             retryService.createAccount(owner.getId());
             assertThat(jdbc.queryForObject("SELECT count(*) FROM bank_accounts", Long.class)).isEqualTo(2);
