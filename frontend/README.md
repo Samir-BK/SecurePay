@@ -1,8 +1,9 @@
-# SecurePay frontend — Phase 5, Milestone 5.3
+# SecurePay frontend — Phase 5, Milestone 5.4
 
 React/TypeScript/Vite application with a navy banking design system, responsive
 layouts, functional registration/login, and role-protected customer/admin workspaces.
-Account, payment and funding pages remain placeholders without financial API calls.
+The customer dashboard, account listing, account details and creation dialog use real
+account APIs. Payment, transfer and funding interfaces remain placeholders.
 The backend, migrations and Docker configuration are unchanged.
 
 ## Setup and commands
@@ -37,7 +38,7 @@ npm run dev
 `VITE_API_BASE_URL` defaults to `/api`. During development Vite proxies `/api` to
 `BACKEND_PROXY_TARGET`, default `http://127.0.0.1:8080`, preserving backend API paths.
 This supports same-origin browser requests without changing backend CORS or Docker.
-No request is made just by loading the placeholder pages.
+Authenticated dashboard/account pages fetch the current customer's accounts. Remaining business placeholders make no requests.
 
 An absolute HTTP(S) API base such as `https://api.example.test/api` is also supported.
 Cross-origin deployments must configure allowed origins on the backend separately.
@@ -63,19 +64,19 @@ does not change.
 
 ```text
 src/
-  api/          # Transport, auth API contracts and session interceptors
+  api/          # Transport, auth/account API contracts and session interceptors
   assets/       # Local SVG branding
   components/   # Branding, navigation, headers, status/loading/empty/error states
   config/       # Validated environment and QueryClient factory
   context/      # Theme, QueryClient and Auth providers
-  hooks/        # Typed RHF/Zod adapter and page-title hook
+  hooks/        # Auth, account queries/mutations, RHF/Zod and page-title hooks
   layouts/      # Auth, customer, admin and shared responsive workspace shell
-  pages/        # Login/registration forms, workspace placeholders and not-found page
+  pages/        # Login/registration, dashboard, account pages and remaining placeholders
   routes/       # Lazy route tree and authentication/role guard
-  schemas/      # Environment/authentication schemas and regression tests
+  schemas/      # Environment/authentication/account schemas and regression tests
   theme/        # Material UI theme and system typography
   types/        # Strict Vite environment type declarations
-  utils/        # Safe authentication error translation
+  utils/        # Safe error translation and exact monetary arithmetic
   test/         # Testing Library cleanup and deterministic viewport helper
   App.tsx
   App.test.tsx
@@ -104,11 +105,12 @@ and replaces Oxlint with the requested ESLint setup. No compatibility peer overr
 or suppressed type errors were needed.
 
 Vitest runs in jsdom with jest-dom matchers, explicit cleanup, and mock resets. The
-83 unit/component tests cover authentication contracts, safe errors, login/registration,
+123 unit/component tests cover exact monetary parsing/formatting, account API contracts,
+account creation/invalidation, ownership errors, responsive account pages, and authentication contracts, safe errors, login/registration,
 profile verification, guest/role guards, intended destinations, pending submission,
 logout/cache cleanup, expiration, overlapping sessions and stale response isolation,
 plus existing responsive navigation, shared states and environment validation.
-The normal suite mocks network calls. A separate real HTTP test uses the frontend API
+The normal suite mocks network calls. Two separate real HTTP tests use the frontend API
 modules against the actual backend through the Vite proxy and disposable PostgreSQL.
 Run lint, typecheck, test, build and format:check before committing. Generated dist,
 node_modules, coverage, logs and TypeScript build metadata are not committed.
@@ -126,6 +128,7 @@ Workspace headers display a functional profile/sign-out menu instead of Preview 
 | --------------------- | ------------------------------------------------------------- |
 | `/`                   | Redirect to `/dashboard`                                      |
 | `/dashboard`          | Customer dashboard                                            |
+| `/accounts/:id`       | Customer account details                                      |
 | `/accounts`           | Customer accounts                                             |
 | `/transfers`          | Customer transfers                                            |
 | `/payments`           | Customer payments                                             |
@@ -150,8 +153,8 @@ All layouts expose a main landmark and skip link; pages have one level-one headi
 and update the document title. Navigation links use React Router's `aria-current`
 state. Headers, branding, navigation and loading/empty/error/status components are
 reusable. Error retry actions are supplied through callbacks; authentication errors and loading
-states support authentication requests. Placeholder copy does not claim that
-accounts are empty or show fabricated balances, transactions, users or statistics.
+states support authentication/account requests. Dashboard totals and empty states
+come from successful backend responses; loading/error states never substitute zero balances.
 
 ## Authentication lifecycle and security decisions
 
@@ -186,7 +189,11 @@ unchanged backend, starts a new `postgres:17` container with generated credentia
 an empty database, launches backend/Vite on loopback ports, and runs `npm run test:integration`.
 It verifies registration, duplicate-email rejection, invalid credentials, login, `/me`,
 customer/admin API isolation, invalid JWT expiration and logout through frontend API
-modules. It checks the test user count and removes the container and servers in `finally`.
+modules. It also verifies empty account lists, creation, retrieval, query invalidation,
+unique account numbers, zero balances and ownership isolation between two customers.
+It checks the test user count and verifies three EUR ACTIVE zero-balance bank accounts
+each have a corresponding customer ledger account. It preserves any existing Vite
+development server by starting a separate proxy with `--bypass-lock`. It checks cleanup and removes the container and servers in `finally`.
 Do not run the integration test directly against a development or production API.
 Credentials and server logs are kept out of test output; temporary logs are deleted.
 The script does not read repository `.env` files for the backend or reuse development data.
@@ -199,10 +206,72 @@ profile polling are available. An inactive user is rejected by the backend on th
 request; idle client profile data is not continuously refreshed. In-memory sessions are
 intentionally lost on reload. Real browser/device and assistive-technology review remains
 manual; automated UI tests run in jsdom, while integration validates real HTTP/API contracts.
-The production build succeeds with a Vite advisory for the 544 kB initial JavaScript
-chunk (175 kB gzip); further bundle splitting remains future performance work.
-No account/payment/funding UI, dashboard data, Kafka, fraud detection or backend changes
-are included. All Milestone 5.3 changes remain uncommitted on `feature/frontend` for review.
+The production build succeeds with a Vite advisory for the 545 kB initial JavaScript
+chunk (176 kB gzip); further bundle splitting remains future performance work.
+No payment/transfer/funding UI, transaction history, Kafka, fraud detection or backend changes
+are included. All Milestone 5.4 changes remain uncommitted on `feature/frontend` for review.
+
+## Customer accounts: contracts and design
+
+Backend contracts were inspected before implementation: `AccountResponse`, `AccountController`,
+`AccountService`, `AccountStatus`, `AccountNumberGenerator` and Flyway V2. Responses contain
+id, accountNumber, currency, balance, status, createdAt and updatedAt. Ownership comes from
+the JWT; the frontend never supplies an owner identifier.
+
+| Request                  | Behavior                                                           |
+| ------------------------ | ------------------------------------------------------------------ |
+| `GET /api/accounts`      | Fetch the authenticated customer's accounts                        |
+| `POST /api/accounts`     | No body; creates an ACTIVE EUR account with zero balance           |
+| `GET /api/accounts/{id}` | Fetch an owned account; missing/non-owned accounts both return 404 |
+
+- `/dashboard` shows the authenticated customer's name/email, account count, exact total
+  balance and account cards. The total includes ACTIVE, FROZEN and CLOSED accounts and is
+  explicitly labeled as covering all statuses; it is not an available-to-spend balance.
+- `/accounts` lists real account numbers, balances, currencies and readable status chips.
+  `/accounts/:id` displays the balance, status and timestamps. Invalid UUIDs are rejected
+  locally; missing/non-owned IDs share one safe unavailable message. The Accounts menu
+  stays active for details, and login can return to a validated account-details path.
+- Account requests use authenticated Axios with its response parser bypassed. The raw
+  response is parsed using [lossless-json](https://github.com/josdejong/lossless-json),
+  validated with Zod, and converted directly into `bigint` cents. Native JSON parsing,
+  `Number`, floating-point addition and `toFixed` never handle monetary values. The maximum
+  supported individual balance is 99,999,999,999,999,999.99 EUR (`NUMERIC(19,2)`). Aggregate
+  totals can exceed that maximum without rounding. Unexpected precision/ranges/currencies
+  fail validation rather than displaying rounded data. Account numbers remain 20-digit strings.
+- `Intl.NumberFormat` formats the integer portion as a bigint; the exact two-digit cent
+  portion is inserted separately. EUR display uses en-IE grouping and two decimal places.
+  Query data is memory-only; serializing these bigint values would require a custom serializer.
+- Query keys include the authenticated user ID. Read requests consume query cancellation
+  signals, refetch on mount/focus, and use at most one retry for network/server errors.
+  Authorization, ownership and malformed-response errors are not automatically retried.
+- Successful creation caches the detail and invalidates account queries, following
+  [TanStack Query mutation invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations).
+  The dashboard and list share the same owner-scoped list query.
+- Confirmation is required; duplicate clicks are guarded synchronously and submission stays
+  disabled during the mutation/refetch. A pending creation also disables creation after
+  navigation between dashboard and accounts. Account creation is never automatically retried.
+- The backend account-creation endpoint has no idempotency key. A timeout may happen after
+  creation commits, so the dialog warns that the outcome is uncertain and offers a read-only
+  refresh instead of resubmission. Client guards cannot guarantee exactly-once creation
+  across lost responses, multiple tabs or separate clients. No backend changes were made.
+- Account listing is unpaginated because the existing backend endpoint is unpaginated.
+  There is no live balance subscription or background polling; mount/focus/invalidation
+  refreshes data. Real browser/device and assistive-technology review remains manual.
+
+## Milestone 5.4 changed files
+
+| Files                                                                                                                         | Responsibility                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `src/api/accounts.ts`, `src/schemas/account.ts`                                                                               | Lossless API parsing, account validation and DTO types                                            |
+| `src/utils/money.ts`, `src/utils/account-errors.ts`                                                                           | Exact cent arithmetic/formatting and safe account errors/retry rules                              |
+| `src/hooks/useAccounts.ts`                                                                                                    | Owner-scoped queries, cancellation, creation mutation and invalidation                            |
+| `src/components/AccountCards.tsx`, `src/components/AccountError.tsx`, `src/components/CreateAccountDialog.tsx`                | Responsive account display, errors and guarded creation flow                                      |
+| `src/pages/DashboardPage.tsx`, `src/pages/AccountsPage.tsx`, `src/pages/AccountDetailsPage.tsx`                               | Functional customer dashboard, account listing and details                                        |
+| `src/routes/AppRoutes.tsx`, `src/pages/AuthPage.tsx`, `src/components/WorkspaceNavigation.tsx`, `src/pages/WorkspacePage.tsx` | Account route wiring, safe login return, active navigation and removal of superseded placeholders |
+| `src/api/accounts.test.ts`, `src/utils/money.test.ts`, `src/pages/Accounts.test.tsx`, `src/test/accounts.ts`                  | API, precision, component and lifecycle coverage with deterministic fixtures                      |
+| `src/App.test.tsx`, `src/pages/AuthPage.test.tsx`                                                                             | Preserve existing layout/authentication coverage with account API mocks                           |
+| `src/integration/accounts.integration.ts`, `scripts/auth-integration.py`                                                      | Real account lifecycle, two-customer isolation and database/ledger verification                   |
+| `package.json`, `package-lock.json`, `README.md`                                                                              | lossless-json 4.3.4 and milestone documentation                                                   |
 
 ## Milestone 5.3 changed files
 
@@ -233,6 +302,7 @@ are included. All Milestone 5.3 changes remain uncommitted on `feature/frontend`
 | `@emotion/styled`             | 11.14.1           |
 | `react-router-dom`            | 7.18.7            |
 | `axios`                       | 1.22.0            |
+| `lossless-json`               | 4.3.4             |
 | `@tanstack/react-query`       | 5.108.7           |
 | `react-hook-form`             | 7.93.0            |
 | `@hookform/resolvers`         | 7.0.21            |
