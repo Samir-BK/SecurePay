@@ -54,7 +54,7 @@ export function AuthLayout() {
             </Typography>
           </Box>
           <Typography variant="caption" sx={{ color: '#b6c8e2' }}>
-            SecurePay · Interface preview
+            SecurePay · Banking workspace
           </Typography>
         </Box>
       )}
@@ -66,7 +66,7 @@ export function AuthLayout() {
         >
           {!wide && <Brand />}
           <Link component={RouterLink} to="/dashboard" sx={{ ml: 'auto', fontSize: '0.875rem' }}>
-            Explore preview
+            Go to workspace
           </Link>
         </Stack>
         <Box
