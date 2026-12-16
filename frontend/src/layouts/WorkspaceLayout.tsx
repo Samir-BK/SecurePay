@@ -1,17 +1,15 @@
 import AppBar from '@mui/material/AppBar'
 import Box from '@mui/material/Box'
-import Button from '@mui/material/Button'
 import Container from '@mui/material/Container'
 import Drawer from '@mui/material/Drawer'
 import Toolbar from '@mui/material/Toolbar'
 import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
-import { Link } from 'react-router-dom'
 import { MobileNavigation } from '@/components/MobileNavigation'
 import { RouteContent } from '@/components/RouteContent'
 import { SkipLink } from '@/components/SkipLink'
-import { StatusChip } from '@/components/StatusChip'
+import { UserMenu } from '@/components/UserMenu'
 import { WorkspaceNavigation } from '@/components/WorkspaceNavigation'
 import type { WorkspaceKind } from '@/types/ui'
 
@@ -51,12 +49,7 @@ export function WorkspaceLayout({ kind }: { kind: WorkspaceKind }) {
             <Typography component="p" variant="h6" noWrap sx={{ flex: 1, minWidth: 0 }}>
               {label} workspace
             </Typography>
-            <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-              <StatusChip status="PREVIEW" />
-            </Box>
-            <Button component={Link} to="/auth/login" variant="outlined" size="small">
-              Sign in
-            </Button>
+            <UserMenu />
           </Toolbar>
         </AppBar>
         <Container
