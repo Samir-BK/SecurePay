@@ -68,7 +68,7 @@ export function WorkspaceNavigation({ kind, onNavigate, onClose }: WorkspaceNavi
       </Box>
       <Box sx={{ mt: 'auto', pt: 6, px: 1.5 }}>
         <Typography variant="caption" sx={{ color: '#b6c8e2' }}>
-          Interface preview
+          Banking workspace
         </Typography>
       </Box>
     </Box>
