@@ -79,6 +79,25 @@ describe('authenticated transport', () => {
     await expect(apiClient.get('/users/me', { adapter: failed })).rejects.toThrow()
     expect(expire).not.toHaveBeenCalled()
   })
+  it('binds a queued request to the session that created it', async () => {
+    let token = 'original-session'
+    let revision = 1
+    let sent: unknown
+    cleanup = bindSession(
+      () => token,
+      vi.fn(),
+      () => revision,
+    )
+    const queued: AxiosAdapter = (config) => {
+      sent = config.headers.get('Authorization')
+      return Promise.resolve({ data: {}, status: 200, statusText: '', headers: {}, config })
+    }
+    const request = apiClient.get('/users/me', { adapter: queued })
+    token = 'different-session'
+    revision++
+    await expect(request).rejects.toThrow('Session changed')
+    expect(sent).toBe('Bearer original-session')
+  })
   it('uses the earliest expiry and rejects invalid or expired tokens', () => {
     const token = (exp: number) => `x.${btoa(JSON.stringify({ exp }))}.x`
     const now = Date.now()

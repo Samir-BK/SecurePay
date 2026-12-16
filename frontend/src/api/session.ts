@@ -7,20 +7,27 @@ export function bindSession(
   getRevision: () => number = () => 0,
 ) {
   const revisions = new WeakMap<object, number>()
-  const request = apiClient.interceptors.request.use((config) => {
-    const token = getToken()
-    if (!token) throw new CanceledError('Session unavailable')
-    // Only relative application requests may receive the bearer credential.
-    if (
-      !config.url?.startsWith('/') ||
-      config.url.startsWith('//') ||
-      config.baseURL !== apiClient.defaults.baseURL
-    )
-      throw new CanceledError('Invalid API target')
-    revisions.set(config, getRevision())
-    config.headers.set('Authorization', `Bearer ${token}`)
-    return config
-  })
+  // Bind credentials before yielding, so a queued financial request cannot change actors.
+  const request = apiClient.interceptors.request.use(
+    (config) => {
+      const token = getToken()
+      if (!token) throw new CanceledError('Session unavailable')
+      // Only relative application requests may receive the bearer credential.
+      if (
+        !config.url?.startsWith('/') ||
+        config.url.startsWith('//') ||
+        config.baseURL !== apiClient.defaults.baseURL
+      )
+        throw new CanceledError('Invalid API target')
+      revisions.set(config, getRevision())
+      config.headers.set('Authorization', `Bearer ${token}`)
+      return config
+    },
+    (error: unknown) => {
+      throw error instanceof Error ? error : new Error('Request failed')
+    },
+    { synchronous: true },
+  )
   const response = apiClient.interceptors.response.use(
     (value) => {
       const token = value.config.headers.get('Authorization')
