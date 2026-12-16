@@ -1,4 +1,4 @@
-"""Disposable PostgreSQL + unchanged backend + Vite proxy auth smoke. Requires Docker/Java/Maven/Node."""
+"""Disposable PostgreSQL + unchanged backend + Vite proxy auth/account smoke. Requires Docker/Java/Maven/Node."""
 import base64
 import os
 from pathlib import Path
@@ -54,25 +54,42 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
             if subprocess.run(["docker", "exec", name, "pg_isready", "-U", "smoke"], capture_output=True).returncode == 0:
                 break
             time.sleep(0.5)
-        api_port, vite_port = port(), port()
+        api_port = port()
         log = open(Path(directory) / "backend.log", "w")
         api = subprocess.Popen(["java", "-jar", str(backend / "target/securepay-0.0.1-SNAPSHOT.jar"),
                                 "--server.address=127.0.0.1", f"--server.port={api_port}"], cwd=directory, env=env, stdout=log, stderr=log, start_new_session=True)
         processes.append(api)
         ready(f"http://127.0.0.1:{api_port}/actuator/health", api)
+        vite_port = port()
         proxy_env = {**os.environ, "BACKEND_PROXY_TARGET": f"http://127.0.0.1:{api_port}", "VITE_API_BASE_URL": "/api"}
         vite_log = open(Path(directory) / "vite.log", "w")
-        vite = subprocess.Popen(["npm", "run", "dev", "--", "--port", str(vite_port)], cwd=frontend, env=proxy_env, stdout=vite_log, stderr=vite_log, start_new_session=True)
+        # Vite 8 permits this independent proxy without stopping an existing developer server.
+        vite = subprocess.Popen(["npm", "run", "dev", "--", "--port", str(vite_port), "--bypass-lock"], cwd=frontend, env=proxy_env, stdout=vite_log, stderr=vite_log, start_new_session=True)
         processes.append(vite)
-        ready(f"http://127.0.0.1:{vite_port}", vite)
+        try:
+            ready(f"http://127.0.0.1:{vite_port}", vite)
+        except RuntimeError:
+            vite_log.flush()
+            diagnostic = (Path(directory) / "vite.log").read_text()
+            reason = "port already in use" if "already in use" in diagnostic else "Vite startup error"
+            if "Operation not permitted" in diagnostic or "EPERM" in diagnostic:
+                reason = "Vite process permission error"
+            if "MODULE_NOT_FOUND" in diagnostic or "Cannot find" in diagnostic:
+                reason = "Vite dependency resolution error"
+            raise RuntimeError(reason) from None
         result = subprocess.run(["npm", "run", "test:integration"], cwd=frontend,
                                 env={**os.environ, "VITE_API_BASE_URL": f"http://127.0.0.1:{vite_port}/api"}, capture_output=True, text=True)
         if result.returncode:
-            raise RuntimeError("Real-backend auth test failed; detailed output withheld to avoid logging credentials")
+            raise RuntimeError("Real-backend auth/account test failed; detailed output withheld to avoid logging credentials")
         print(result.stdout)
         rows = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc",
                     "SELECT count(*) FROM users;"])
-        print(f"Disposable database verified: {rows} test customer; no development database accessed.")
+        print(f"Disposable database verified: {rows} test users; no development database accessed.")
+        integrity = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc",
+                         "SELECT count(*), count(*) FILTER (WHERE balance = 0 AND currency = 'EUR' AND status = 'ACTIVE'), (SELECT count(*) FROM ledger_accounts WHERE bank_account_id IS NOT NULL) FROM bank_accounts;"])
+        if integrity != "3|3|3":
+            raise RuntimeError("Disposable account/ledger consistency verification failed")
+        print("Database verified: 3 zero-balance EUR ACTIVE accounts, each with a customer ledger account.")
     finally:
         for process in reversed(processes):
             if process.poll() is not None:
