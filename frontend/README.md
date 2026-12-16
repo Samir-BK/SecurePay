@@ -1,9 +1,11 @@
-# SecurePay frontend — Phase 5, Milestone 5.1
+# SecurePay frontend — Phase 5, Milestone 5.2
 
-React/TypeScript/Vite application foundation. Only an initialization page, shared layout,
-and a working not-found route are implemented. Authentication, dashboards, payment UI,
-business queries/mutations, Kafka, and fraud functionality are outside this milestone.
-The existing backend and Docker configuration are unchanged.
+React/TypeScript/Vite application foundation with a navy banking design system,
+responsive authentication/customer/admin layouts, and nested placeholder routes.
+Authentication, dashboard data, forms, financial actions and API integration are not
+implemented. All routes, including admin routes, are public interface previews;
+layout separation is not an authorization boundary. The backend and Docker
+configuration are unchanged.
 
 ## Setup and commands
 
@@ -37,7 +39,7 @@ npm run dev
 `VITE_API_BASE_URL` defaults to `/api`. During development Vite proxies `/api` to
 `BACKEND_PROXY_TARGET`, default `http://127.0.0.1:8080`, preserving backend API paths.
 This supports same-origin browser requests without changing backend CORS or Docker.
-No request is made just by loading the initialization page.
+No request is made just by loading the placeholder pages.
 
 An absolute HTTP(S) API base such as `https://api.example.test/api` is also supported.
 Cross-origin deployments must configure allowed origins on the backend separately.
@@ -63,27 +65,27 @@ calls, token storage, auth context, or authentication behavior yet.
 src/
   api/          # Axios transport configuration
   assets/       # Local SVG branding
-  components/   # Shared presentational components
+  components/   # Branding, navigation, headers, status/loading/empty/error states
   config/       # Validated environment and QueryClient factory
   context/      # Material UI and QueryClient providers
-  hooks/        # Typed React Hook Form/Zod adapter
-  layouts/      # Shared application shell and route outlet
-  pages/        # Initialization and not-found pages only
+  hooks/        # Typed RHF/Zod adapter and page-title hook
+  layouts/      # Auth, customer, admin and shared responsive workspace shell
+  pages/        # Workspace/auth placeholders and not-found page
   routes/       # Central lazy-loaded React Router route tree
   schemas/      # Zod schemas and environment regression tests
   theme/        # Material UI theme and system typography
   types/        # Strict Vite environment type declarations
   utils/        # Reserved utility layer (.gitkeep until needed)
-  test/         # Testing Library setup and cleanup
+  test/         # Testing Library cleanup and deterministic viewport helper
   App.tsx
   App.test.tsx
   main.tsx
 ```
 
 Use the `@/` alias for imports from `src/`. Material UI uses Emotion and a shared theme;
-Material Icons are imported by individual module. Pages load lazily with an accessible
-loading fallback. Browser routing requires a production host SPA fallback to index.html.
-No external font or image service is needed.
+Material Icons are imported by individual module. Layouts and pages load lazily with an
+accessible loading fallback. Browser routing requires a production host SPA fallback to
+index.html. No external font or image service is needed.
 
 `useZodForm` connects React Hook Form to `zodResolver`, supports distinct typed input /
 parsed output, and defaults validation to blur/revalidation on change. It is infrastructure
@@ -102,10 +104,59 @@ and replaces Oxlint with the requested ESLint setup. No compatibility peer overr
 or suppressed type errors were needed.
 
 Vitest runs in jsdom with jest-dom matchers, explicit cleanup, and mock resets. The
-11 tests cover the application shell, not-found navigation, environment defaults /
-validation, and the RHF/Zod adapter. No backend server or development database is used.
+45 tests cover nested routes, redirects, not-found navigation, active links, desktop /
+mobile layouts, drawer focus containment and restoration, Escape handling, keyboard
+navigation, shared states/status labels, environment validation, and the RHF/Zod adapter. No backend server or development database is used.
 Run lint, typecheck, test, build and format:check before committing. Generated dist,
 node_modules, coverage, logs and TypeScript build metadata are not committed.
+
+## Design system and routes
+
+The theme uses dark navy navigation, a light content canvas, teal accents, semantic
+status colors, system typography and an 8px spacing scale. Component defaults provide
+consistent buttons, cards, chips, alerts and form outlines. Interactive elements have
+visible focus styles; buttons/icon buttons have at least 44px touch targets. Reduced
+motion preferences are respected. Status chips include readable labels, not just color.
+Only the neutral Preview status is shown in the live placeholder layouts.
+
+| Route                 | Layout / placeholder                                          |
+| --------------------- | ------------------------------------------------------------- |
+| `/`                   | Redirect to `/dashboard`                                      |
+| `/dashboard`          | Customer dashboard                                            |
+| `/accounts`           | Customer accounts                                             |
+| `/transfers`          | Customer transfers                                            |
+| `/payments`           | Customer payments                                             |
+| `/admin`              | Redirect to `/admin/dashboard`                                |
+| `/admin/dashboard`    | Admin dashboard                                               |
+| `/admin/funding`      | Simulated funding placeholder                                 |
+| `/auth`               | Redirect to `/auth/login`                                     |
+| `/auth/login`         | Sign-in placeholder                                           |
+| `/auth/register`      | Registration placeholder                                      |
+| `/login`, `/register` | Aliases redirecting to canonical auth routes                  |
+| Unknown routes        | Not-found page within the matching customer/admin/auth layout |
+
+Desktop workspaces have a persistent sidebar at the MUI `md` breakpoint (900px).
+Smaller screens have a temporary drawer with labeled open/close controls, Escape /
+backdrop dismissal, focus trapping and focus restoration. Choosing a navigation link
+closes the drawer. Mobile navigation state is discarded when switching to the desktop
+layout, avoiding an unexpected open drawer after a breakpoint change. Authentication
+pages use a split introduction/content layout at `lg` (1200px) and a compact layout
+below that breakpoint.
+
+All layouts expose a main landmark and skip link; pages have one level-one heading
+and update the document title. Navigation links use React Router's `aria-current`
+state. Headers, branding, navigation and loading/empty/error/status components are
+reusable. Error retry actions are supplied through callbacks; no errors or loading
+states are connected to backend requests yet. Placeholder copy does not claim that
+accounts are empty or show fabricated balances, transactions, users or statistics.
+
+### Scope and review limitations
+
+These routes have no authentication/role guards, token handling, API requests or
+business logic. Sign-in/registration are navigation-only previews without inputs or
+submission. Responsive keyboard behavior is covered in jsdom, but actual browsers,
+assistive technologies and device-specific behavior still need manual review.
+All Milestone 5.2 changes remain uncommitted for manual review on `feature/frontend`.
 
 ## Installed versions (2026-12-16)
 
