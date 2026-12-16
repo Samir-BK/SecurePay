@@ -40,6 +40,6 @@ export function rejectionMessage(code: string | null) {
   }
   return (
     (code && messages[code]) ||
-    'The backend rejected this transfer. No money was posted for this payment.'
+    'The backend rejected this payment. No money was posted for this payment.'
   )
 }

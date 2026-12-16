@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { isLosslessNumber } from 'lossless-json'
 import { parseBalance } from '@/utils/money'
-export const accountIdSchema = z.string().uuid()
+import { accountIdSchema } from '@/schemas/identifiers'
+export { accountIdSchema } from '@/schemas/identifiers'
 const balanceSchema = z
   .custom<import('lossless-json').LosslessNumber>(isLosslessNumber)
   .transform((value, ctx) => {

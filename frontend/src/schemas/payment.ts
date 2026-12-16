@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { isLosslessNumber } from 'lossless-json'
 import { accountIdSchema } from '@/schemas/account'
 import { parseBalance } from '@/utils/money'
-const amount = z
+export const paymentAmountSchema = z
   .custom<import('lossless-json').LosslessNumber>(isLosslessNumber)
   .transform((v, ctx) => {
     try {
@@ -17,10 +17,10 @@ const amount = z
 export const paymentSchema = z
   .object({
     id: accountIdSchema,
-    type: z.literal('TRANSFER'),
-    sourceAccountId: accountIdSchema,
+    type: z.enum(['TRANSFER', 'SIMULATED_FUNDING']),
+    sourceAccountId: accountIdSchema.nullable(),
     destinationAccountId: accountIdSchema,
-    amount,
+    amount: paymentAmountSchema,
     currency: z.literal('EUR'),
     status: z.enum(['PENDING', 'COMPLETED', 'REJECTED']),
     failureCode: z.string().nullable(),
@@ -35,5 +35,12 @@ export const paymentSchema = z
           ? p.failureCode === null && p.completedAt !== null
           : p.failureCode !== null && p.failureCode.trim().length > 0 && p.completedAt === null,
     'Invalid payment lifecycle response',
+  )
+  .refine(
+    (p) =>
+      p.type === 'TRANSFER'
+        ? p.sourceAccountId !== null && p.sourceAccountId !== p.destinationAccountId
+        : p.sourceAccountId === null,
+    'Invalid payment account relationship',
   )
 export type Payment = z.infer<typeof paymentSchema>
