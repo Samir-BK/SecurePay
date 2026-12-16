@@ -54,6 +54,8 @@ export const theme = createTheme({
           minHeight: 44,
           borderRadius: 8,
           paddingInline: 20,
+          // Enabled controls must not fade through low-contrast disabled colors.
+          transition: 'box-shadow 150ms ease',
           '&.Mui-focusVisible': focusRing,
         },
       },
