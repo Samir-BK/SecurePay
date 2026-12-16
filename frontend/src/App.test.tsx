@@ -1,12 +1,31 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import { AppProviders } from '@/context/AppProviders'
 import { setViewport } from '@/test/viewport'
 
+const session = vi.hoisted(() => ({ role: 'CUSTOMER' }))
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({
+    user:
+      session.role === 'GUEST'
+        ? null
+        : { firstName: 'Test', lastName: 'User', email: 'test@example.test', role: session.role },
+    busy: false,
+    expired: false,
+    logout: vi.fn(),
+  }),
+}))
+
 function renderApp(path = '/dashboard') {
+  session.role =
+    path.startsWith('/auth') || ['/login', '/register'].includes(path)
+      ? 'GUEST'
+      : path.startsWith('/admin')
+        ? 'ADMIN'
+        : 'CUSTOMER'
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AppProviders>
@@ -42,7 +61,6 @@ describe('nested application routes', () => {
     expect(screen.getByRole('banner')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: navigation })).toBeVisible()
     expect(document.title).toBe(`${title} | SecurePay`)
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
   it('marks the active customer link and supports keyboard navigation', async () => {
@@ -64,13 +82,13 @@ describe('nested application routes', () => {
     )
   })
 
-  it('keeps admin navigation distinct without pretending to enforce authorization', async () => {
+  it('keeps admin navigation distinct for the authenticated administrator', async () => {
     renderApp('/admin/funding')
     await screen.findByRole('heading', { level: 1, name: 'Funding' })
     expect(screen.getByRole('navigation', { name: 'Admin primary navigation' })).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Accounts' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /fund account/i })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Status: Preview')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'My profile' })).toBeVisible()
   })
 
   it('allows keyboard users to skip the navigation', async () => {
@@ -83,7 +101,7 @@ describe('nested application routes', () => {
     expect(screen.getByRole('main')).toHaveFocus()
   })
 
-  it('switches authentication previews without submitting credentials', async () => {
+  it('switches authentication forms', async () => {
     const user = userEvent.setup()
     renderApp('/auth/login')
     await screen.findByRole('heading', { level: 1, name: 'Sign in' })
@@ -94,7 +112,7 @@ describe('nested application routes', () => {
     )
     await user.click(within(nav).getByRole('link', { name: 'Create account' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
-    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/^Password/)).toBeVisible()
   })
 
   it.each([
