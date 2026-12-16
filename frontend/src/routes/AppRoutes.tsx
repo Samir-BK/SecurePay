@@ -3,6 +3,15 @@ import { Navigate, useRoutes } from 'react-router-dom'
 import { RequireAuth } from '@/routes/RequireAuth'
 import type { RouteObject } from 'react-router-dom'
 
+const DashboardPage = lazy(() =>
+  import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+)
+const AccountsPage = lazy(() =>
+  import('@/pages/AccountsPage').then((m) => ({ default: m.AccountsPage })),
+)
+const AccountDetailsPage = lazy(() =>
+  import('@/pages/AccountDetailsPage').then((m) => ({ default: m.AccountDetailsPage })),
+)
 const CustomerLayout = lazy(() =>
   import('@/layouts/CustomerLayout').then((m) => ({ default: m.CustomerLayout })),
 )
@@ -56,8 +65,9 @@ const routes: RouteObject[] = [
         element: <CustomerLayout />,
         children: [
           { index: true, element: <Navigate to="/dashboard" replace /> },
-          { path: 'dashboard', element: <WorkspacePage page="dashboard" /> },
-          { path: 'accounts', element: <WorkspacePage page="accounts" /> },
+          { path: 'dashboard', element: <DashboardPage /> },
+          { path: 'accounts', element: <AccountsPage /> },
+          { path: 'accounts/:id', element: <AccountDetailsPage /> },
           { path: 'transfers', element: <WorkspacePage page="transfers" /> },
           { path: 'payments', element: <WorkspacePage page="payments" /> },
           { path: '*', element: <NotFoundPage /> },
