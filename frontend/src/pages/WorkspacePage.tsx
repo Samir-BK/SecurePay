@@ -3,14 +3,6 @@ import { PageHeader } from '@/components/PageHeader'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
 const pages = {
-  transfers: {
-    title: 'Transfers',
-    description: 'Move between accounts with confidence.',
-    emptyTitle: 'Transfers are coming soon',
-    emptyDescription:
-      'Transfer forms and payment confirmations will be available in a future update.',
-    admin: false,
-  },
   payments: {
     title: 'Payments',
     description: 'Keep track of payment activity.',

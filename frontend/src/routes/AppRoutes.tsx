@@ -3,6 +3,9 @@ import { Navigate, useRoutes } from 'react-router-dom'
 import { RequireAuth } from '@/routes/RequireAuth'
 import type { RouteObject } from 'react-router-dom'
 
+const TransferPage = lazy(() =>
+  import('@/pages/TransferPage').then((m) => ({ default: m.TransferPage })),
+)
 const DashboardPage = lazy(() =>
   import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
 )
@@ -68,7 +71,7 @@ const routes: RouteObject[] = [
           { path: 'dashboard', element: <DashboardPage /> },
           { path: 'accounts', element: <AccountsPage /> },
           { path: 'accounts/:id', element: <AccountDetailsPage /> },
-          { path: 'transfers', element: <WorkspacePage page="transfers" /> },
+          { path: 'transfers', element: <TransferPage /> },
           { path: 'payments', element: <WorkspacePage page="payments" /> },
           { path: '*', element: <NotFoundPage /> },
         ],
