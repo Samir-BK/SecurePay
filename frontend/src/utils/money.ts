@@ -22,3 +22,8 @@ export function formatMoney(minor: bigint): string {
     )
     .join('')
 }
+
+export function decimalMoney(minor: bigint): string {
+  if (minor <= 0n || minor > 9999999999999999999n) throw new Error('Invalid transfer amount')
+  return `${minor / 100n}.${(minor % 100n).toString().padStart(2, '0')}`
+}
