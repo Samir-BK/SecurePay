@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Browser tests use synthetic sessions; never retain traces/auth state.
+playwright-report/
+test-results/
