@@ -5,10 +5,34 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError } from 'axios'
 import App from '@/App'
 import { AppProviders } from '@/context/AppProviders'
+import { adminApi } from '@/api/admin'
+import { fundingPayment } from '@/test/funding'
+import { paymentsApi } from '@/api/payments'
+import { payment } from '@/test/payments'
+import { historyPage } from '@/test/history'
 import { authApi } from '@/api/auth'
 import { accountsApi } from '@/api/accounts'
 import { account } from '@/test/accounts'
 import { setViewport } from '@/test/viewport'
+vi.mock('@/api/admin', async (original) => ({
+  ...(await original<typeof import('@/api/admin')>()),
+  adminApi: {
+    status: vi.fn().mockResolvedValue({ status: 'UP', message: 'Administrator access granted' }),
+    fund: vi.fn(),
+    get: vi.fn(),
+  },
+}))
+vi.mock('@/api/payments', async (original) => ({
+  ...(await original<typeof import('@/api/payments')>()),
+  paymentsApi: { get: vi.fn(), list: vi.fn() },
+}))
+vi.mock('@/api/transactions', () => ({
+  transactionsApi: {
+    list: vi
+      .fn()
+      .mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0n, totalPages: 0 }),
+  },
+}))
 vi.mock('@/api/auth', () => ({ authApi: { login: vi.fn(), profile: vi.fn(), register: vi.fn() } }))
 vi.mock('@/api/accounts', () => ({
   accountsApi: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), create: vi.fn() },
@@ -39,6 +63,13 @@ async function credentials() {
 }
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(adminApi.status).mockResolvedValue({
+    status: 'UP',
+    message: 'Administrator access granted',
+  })
+  vi.mocked(adminApi.get).mockResolvedValue(fundingPayment)
+  vi.mocked(paymentsApi.get).mockResolvedValue(payment)
+  vi.mocked(paymentsApi.list).mockResolvedValue(historyPage([]))
   vi.mocked(accountsApi.list).mockResolvedValue([])
   vi.mocked(accountsApi.get).mockResolvedValue(account)
   setViewport(1280)
@@ -102,6 +133,14 @@ describe('forms and protected routes', () => {
     expect(await screen.findByText(account.accountNumber)).toBeVisible()
     expect(accountsApi.get).toHaveBeenCalledWith(account.id, expect.any(AbortSignal))
   })
+  it('returns to owned payment details after login', async () => {
+    setup(`/payments/${payment.id}`)
+    const browser = await credentials()
+    await browser.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { name: 'Payment details' })).toBeVisible()
+    expect(await screen.findByText(payment.id)).toBeVisible()
+    expect(paymentsApi.get).toHaveBeenCalledWith(payment.id, expect.any(AbortSignal))
+  })
   it('blocks customer access to admin workspace after login', async () => {
     setup('/admin/funding')
     const browser = await credentials()
@@ -110,6 +149,19 @@ describe('forms and protected routes', () => {
     expect(
       screen.queryByRole('navigation', { name: 'Admin primary navigation' }),
     ).not.toBeInTheDocument()
+  })
+  it('returns an administrator to a validated administrator payment detail after login', async () => {
+    const result = await authApi.login({ email: '', password: '' })
+    vi.mocked(authApi.login).mockResolvedValue({ ...result, user: { ...profile, role: 'ADMIN' } })
+    vi.mocked(authApi.profile).mockResolvedValue({ ...profile, role: 'ADMIN' })
+    setup(`/admin/payments/${payment.id}`)
+    const browser = await credentials()
+    await browser.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Administrator payment details' }),
+    ).toBeVisible()
+    expect(await screen.findByText(payment.id)).toBeVisible()
+    expect(adminApi.get).toHaveBeenCalledWith(payment.id, expect.any(AbortSignal))
   })
   it('routes administrators away from customer workspace', async () => {
     vi.mocked(authApi.profile).mockResolvedValue({ ...profile, role: 'ADMIN' })
@@ -120,15 +172,18 @@ describe('forms and protected routes', () => {
     await browser.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByRole('heading', { name: 'Admin dashboard' })).toBeVisible()
   })
-  it.each(['https://outside.test', '//outside.test', '/admin/funding', '/accounts/not-an-id'])(
-    'ignores unsafe login return destination %s',
-    async (from) => {
-      setup('/auth/login', from)
-      const browser = await credentials()
-      await browser.click(screen.getByRole('button', { name: 'Sign in' }))
-      expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeVisible()
-    },
-  )
+  it.each([
+    'https://outside.test',
+    '//outside.test',
+    '/admin/funding',
+    '/accounts/not-an-id',
+    '/payments/not-an-id',
+  ])('ignores unsafe login return destination %s', async (from) => {
+    setup('/auth/login', from)
+    const browser = await credentials()
+    await browser.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  })
   it('disables submission while authentication is pending', async () => {
     vi.mocked(authApi.login).mockReturnValue(new Promise(() => {}))
     const view = setup()

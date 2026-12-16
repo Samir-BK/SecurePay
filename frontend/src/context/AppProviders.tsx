@@ -4,7 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import CssBaseline from '@mui/material/CssBaseline'
 import { ThemeProvider } from '@mui/material/styles'
 import { createQueryClient } from '@/config/query-client'
-import { TransferProvider } from '@/context/TransferProvider'
+import { DeferredPaymentProviders } from '@/context/DeferredPaymentProviders'
 import { AuthProvider } from '@/context/AuthProvider'
 import { theme } from '@/theme/theme'
 
@@ -16,7 +16,7 @@ export function AppProviders({ children }: PropsWithChildren) {
       <CssBaseline />
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <TransferProvider>{children}</TransferProvider>
+          <DeferredPaymentProviders>{children}</DeferredPaymentProviders>
         </AuthProvider>
       </QueryClientProvider>
     </ThemeProvider>

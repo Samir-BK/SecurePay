@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PropsWithChildren } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { authApi } from '@/api/auth'
-import { bindSession, tokenDeadline } from '@/api/session'
 import { AuthContext } from '@/context/auth-context'
 import type { LoginRequest, User } from '@/schemas/auth'
 export function AuthProvider({ children }: PropsWithChildren) {
   const cache = useQueryClient()
   const session = useRef<{ token: string; deadline: number } | null>(null)
   const generation = useRef(0)
+  const transportCleanup = useRef<(() => void) | null>(null)
   const pending = useRef<AbortController | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [busy, setBusy] = useState(false)
@@ -27,26 +26,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
     },
     [cache],
   )
-  useEffect(() => {
-    const unbind = bindSession(
-      () => {
-        const current = session.current
-        if (current && current.deadline <= Date.now()) {
-          clear(true)
-          return null
-        }
-        return current?.token ?? null
-      },
-      (token) => {
-        if (session.current?.token === token) clear(true)
-      },
-      () => generation.current,
-    )
-    return () => {
-      unbind()
+  useEffect(
+    () => () => {
+      transportCleanup.current?.()
+      transportCleanup.current = null
       clear()
-    }
-  }, [clear])
+    },
+    [clear],
+  )
   useEffect(() => {
     if (!user) return
     const check = () => {
@@ -68,6 +55,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
     pending.current = controller
     setBusy(true)
     try {
+      const [{ authApi }, { bindSession, tokenDeadline }] = await Promise.all([
+        import('@/api/auth'),
+        import('@/api/session'),
+      ])
+      if (attempt !== generation.current) return
+      if (!transportCleanup.current)
+        transportCleanup.current = bindSession(
+          () => {
+            const current = session.current
+            if (current && current.deadline <= Date.now()) {
+              clear(true)
+              return null
+            }
+            return current?.token ?? null
+          },
+          (token) => {
+            if (session.current?.token === token) clear(true)
+          },
+          () => generation.current,
+        )
       const result = await authApi.login(input, controller.signal)
       if (attempt !== generation.current) return
       session.current = {

@@ -3,6 +3,21 @@ import { Navigate, useRoutes } from 'react-router-dom'
 import { RequireAuth } from '@/routes/RequireAuth'
 import type { RouteObject } from 'react-router-dom'
 
+const AdminDashboardPage = lazy(() =>
+  import('@/pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
+)
+const FundingPage = lazy(() =>
+  import('@/pages/FundingPage').then((m) => ({ default: m.FundingPage })),
+)
+const AdminPaymentDetailsPage = lazy(() =>
+  import('@/pages/AdminPaymentDetailsPage').then((m) => ({ default: m.AdminPaymentDetailsPage })),
+)
+const PaymentHistoryPage = lazy(() =>
+  import('@/pages/PaymentHistoryPage').then((m) => ({ default: m.PaymentHistoryPage })),
+)
+const PaymentDetailsPage = lazy(() =>
+  import('@/pages/PaymentDetailsPage').then((m) => ({ default: m.PaymentDetailsPage })),
+)
 const TransferPage = lazy(() =>
   import('@/pages/TransferPage').then((m) => ({ default: m.TransferPage })),
 )
@@ -23,9 +38,6 @@ const AdminLayout = lazy(() =>
 )
 const AuthLayout = lazy(() =>
   import('@/layouts/AuthLayout').then((m) => ({ default: m.AuthLayout })),
-)
-const WorkspacePage = lazy(() =>
-  import('@/pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
 )
 const AuthPage = lazy(() => import('@/pages/AuthPage').then((m) => ({ default: m.AuthPage })))
 const NotFoundPage = lazy(() =>
@@ -53,8 +65,9 @@ const routes: RouteObject[] = [
         element: <AdminLayout />,
         children: [
           { index: true, element: <Navigate to="/admin/dashboard" replace /> },
-          { path: 'dashboard', element: <WorkspacePage page="adminDashboard" /> },
-          { path: 'funding', element: <WorkspacePage page="funding" /> },
+          { path: 'dashboard', element: <AdminDashboardPage /> },
+          { path: 'funding', element: <FundingPage /> },
+          { path: 'payments/:id', element: <AdminPaymentDetailsPage /> },
           { path: '*', element: <NotFoundPage home="/admin/dashboard" /> },
         ],
       },
@@ -72,7 +85,8 @@ const routes: RouteObject[] = [
           { path: 'accounts', element: <AccountsPage /> },
           { path: 'accounts/:id', element: <AccountDetailsPage /> },
           { path: 'transfers', element: <TransferPage /> },
-          { path: 'payments', element: <WorkspacePage page="payments" /> },
+          { path: 'payments', element: <PaymentHistoryPage /> },
+          { path: 'payments/:id', element: <PaymentDetailsPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

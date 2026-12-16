@@ -9,10 +9,9 @@ import { PageHeader } from '@/components/PageHeader'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { useAuth } from '@/hooks/useAuth'
 import { useZodForm } from '@/hooks/useZodForm'
-import { authApi } from '@/api/auth'
 import { loginSchema, registerSchema } from '@/schemas/auth'
 import type { RegisterRequest } from '@/schemas/auth'
-import { accountIdSchema } from '@/schemas/account'
+import { accountIdSchema } from '@/schemas/identifiers'
 import { authError, validationFields } from '@/utils/auth-errors'
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   return <AuthForm key={mode} mode={mode} />
@@ -46,8 +45,11 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           typeof from === 'string' &&
           (allowed.includes(from) ||
             (auth.user.role === 'CUSTOMER' &&
-              /^\/accounts\/[^/]+$/.test(from) &&
-              accountIdSchema.safeParse(from.split('/')[2]).success))
+              /^\/(accounts|payments)\/[^/]+$/.test(from) &&
+              accountIdSchema.safeParse(from.split('/')[2]).success) ||
+            (auth.user.role === 'ADMIN' &&
+              /^\/admin\/payments\/[^/]+$/.test(from) &&
+              accountIdSchema.safeParse(from.split('/')[3]).success))
             ? from
             : home
         }
@@ -59,6 +61,7 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
     setError('')
     try {
       if (signup) {
+        const { authApi } = await import('@/api/auth')
         await authApi.register(values)
         form.reset()
         setRegistered(true)

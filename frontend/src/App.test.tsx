@@ -6,6 +6,29 @@ import App from '@/App'
 import { AppProviders } from '@/context/AppProviders'
 import { setViewport } from '@/test/viewport'
 
+vi.mock('@/api/admin', async (original) => ({
+  ...(await original<typeof import('@/api/admin')>()),
+  adminApi: {
+    status: vi.fn().mockResolvedValue({ status: 'UP', message: 'Administrator access granted' }),
+    fund: vi.fn(),
+    get: vi.fn(),
+  },
+}))
+vi.mock('@/api/payments', async (original) => ({
+  ...(await original<typeof import('@/api/payments')>()),
+  paymentsApi: {
+    list: vi
+      .fn()
+      .mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0n, totalPages: 0 }),
+  },
+}))
+vi.mock('@/api/transactions', () => ({
+  transactionsApi: {
+    list: vi
+      .fn()
+      .mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0n, totalPages: 0 }),
+  },
+}))
 vi.mock('@/api/accounts', () => ({
   accountsApi: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), create: vi.fn() },
 }))
@@ -63,7 +86,7 @@ describe('nested application routes', () => {
     expect(screen.getByRole('main')).toHaveAttribute('aria-labelledby', 'page-title')
     expect(screen.getByRole('banner')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: navigation })).toBeVisible()
-    expect(document.title).toBe(`${title} | SecurePay`)
+    await waitFor(() => expect(document.title).toBe(`${title} | SecurePay`))
   })
 
   it('marks the active customer link and supports keyboard navigation', async () => {

@@ -19,6 +19,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: { '/api': { target: proxy.BACKEND_PROXY_TARGET, changeOrigin: true } },
     },
+    build: { manifest: true },
     preview: { host: '127.0.0.1', port: 4173, strictPort: true },
     test: {
       include: ['src/**/*.test.{ts,tsx}'],

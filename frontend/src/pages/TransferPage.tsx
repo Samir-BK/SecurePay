@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useController } from 'react-hook-form'
 import { useEffect, useRef, useState } from 'react'
 import Alert from '@mui/material/Alert'
@@ -62,16 +63,25 @@ export function TransferPage() {
   )
   const activeStep = intent ? 2 : review ? 1 : 0
   const stepHeading = useRef<HTMLHeadingElement>(null)
+  const previousStep = useRef(activeStep)
   useEffect(() => {
     if (activeStep > 0) stepHeading.current?.focus()
+    else if (previousStep.current > 0) {
+      const pageHeading = document.getElementById('page-title')
+      if (pageHeading) {
+        pageHeading.tabIndex = -1
+        pageHeading.focus()
+      }
+    }
+    previousStep.current = activeStep
   }, [activeStep])
   return (
     <>
       <PageHeader title="Transfers" description="Send EUR between customer accounts." />
       <Stepper activeStep={activeStep} alternativeLabel sx={{ mb: 4 }}>
-        {['Details', 'Review and confirm', 'Payment result'].map((label) => (
+        {['Details', 'Review and confirm', 'Payment result'].map((label, index) => (
           <Step key={label}>
-            <StepLabel>{label}</StepLabel>
+            <StepLabel aria-current={index === activeStep ? 'step' : undefined}>{label}</StepLabel>
           </Step>
         ))}
       </Stepper>
@@ -258,6 +268,21 @@ export function TransferPage() {
           </Box>
         </Paper>
       )}
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 3 }}>
+        <Button component={Link} to="/payments">
+          View payment history
+        </Button>
+        {intent?.paymentId && (
+          <Button component={Link} to={`/payments/${intent.paymentId}`}>
+            View payment details
+          </Button>
+        )}
+      </Stack>
+      <Alert severity="info" sx={{ mt: 2 }}>
+        For an uncertain transfer, compare the payment ID, source, recipient, amount and time in
+        history. A similar record or an empty page does not settle the outcome. Return here for the
+        original request's status check; viewing history never clears recovery warnings.
+      </Alert>
       <Alert severity="warning" sx={{ mt: 3 }}>
         Keep this tab open until the outcome is confirmed. Reloading loses the original request
         details. After an uncertain response or session loss, recover the original transfer here; do
