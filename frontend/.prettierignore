@@ -3,3 +3,6 @@ dist/
 coverage/
 package-lock.json
 **/.gitkeep
+
+# Generated local tool runtime, not application source
+**/.runtime/**
