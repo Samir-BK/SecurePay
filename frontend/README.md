@@ -1,4 +1,4 @@
-# SecurePay frontend — Phase 5, Milestone 5.8
+# SecurePay frontend — Phase 5, Milestone 5.9
 
 React/TypeScript/Vite application with a navy banking design system, responsive
 layouts, functional registration/login, and role-protected customer/admin workspaces.
@@ -232,8 +232,8 @@ profile polling are available. An inactive user is rejected by the backend on th
 request; idle client profile data is not continuously refreshed. In-memory sessions are
 intentionally lost on reload. The automated accessibility audit covers all main routes at
 320, 768 and 1440 CSS-pixel breakpoints; jsdom does not measure rendered reflow. Native
-Chrome sign-in was visually checked at 320 CSS pixels. Full authenticated device, zoom
-and assistive-technology checks remain outstanding. See the [Milestone 5.8 review](docs/milestone-5.8-review.md)
+Chrome sign-in was visually checked at 320 CSS pixels. Milestone 5.9 adds authenticated Chromium/Firefox/WebKit, touch-emulation and native
+Chromium zoom coverage; physical-device and assistive-technology checks remain manual. See the [Milestone 5.8 review](docs/milestone-5.8-review.md)
 for exact coverage, findings and before/after bundle measurements. The production entry
 is now approximately 489.4 kB (155.17 kB gzip as reported by Vite), without a chunk-size advisory.
 No Kafka, fraud detection or backend changes are included. Milestones 5.6, 5.7 and 5.8 are finalized as related commits on `feature/frontend`.
@@ -580,3 +580,51 @@ JavaScript dependency graphs from the Vite manifest. The entry falls from 576.69
 489.44 kB; cold sign-in JavaScript falls from 754.42 to 668.77 kB. The authenticated
 dashboard graph increases slightly (713.18 to 715.14 kB); splitting defers work instead
 of eliminating all of it. Vite warnings remain enabled.
+
+## Milestone 5.9: full-stack browser testing
+
+[Architecture, scenarios, reconciliation, browser coverage and limitations](docs/milestone-5.9-review.md).
+
+```sh
+npm ci
+npx playwright install chromium firefox webkit
+# Requires Docker, Java and the Maven wrapper prerequisites used by the backend.
+npm run test:fullstack
+# Optional focused run; still provisions a fresh disposable stack:
+python3 scripts/auth-integration.py --e2e --project=chromium-desktop
+```
+
+`test:fullstack` extends the existing real-HTTP runner: disposable PostgreSQL 17 →
+actual Spring Boot/Flyway → independent loopback Vite proxy → Playwright browsers.
+Backend packaging occurs in a temporary source copy, and Vite uses a temporary private
+cache. Existing development servers, databases and ports are not reused or stopped.
+The runner cleans up only its own process groups and newly named Docker container.
+
+Playwright 1.66.0 and @axe-core/playwright 4.14.1 are development dependencies. Browser
+projects cover desktop Chromium, Firefox and WebKit, a 320px Chromium touch phone and
+a 768px WebKit touch tablet. Separate checks exercise real Chromium tab zoom at 200%
+and 400% in a temporary profile, and server JWT expiry after the existing clock leeway.
+The test-only zoom extension is created in temporary storage and never installed into
+the user's browser. Screen-reader and physical-device checks remain manual.
+
+Journeys cover registration, login, account creation, simulated funding, transfers,
+details, histories, pagination, logout, duplicate confirmation, conflicting keys,
+insufficient funds, authorization/ownership, session switching/expiry, network failure
+and original-intent recovery after committed responses are lost. PostgreSQL verifies
+exact balances, postings, balanced journals and terminal-payment/outbox consistency.
+No monetary assertions use floating-point arithmetic.
+
+`npm run test:e2e` is the internal Playwright command: it requires the runner's private
+fixture environment and intentionally fails without it. Never point it at development
+or production data. Retries are disabled. JWTs/auth state, traces, video and screenshots
+are not persisted; test output redacts synthetic credentials and failure artifacts are
+discarded. The existing five real-HTTP API-module tests run before browser tests.
+
+Real-browser auditing identified enabled refresh buttons fading through low-contrast
+disabled colors. Button color/background transitions are removed; the shadow transition
+is retained. Existing financial, authorization and recovery behavior remains unchanged.
+
+Validation: **298 backend + 312 frontend + 5 real-HTTP + 57 browser checks pass**.
+Lint, strict type checking, formatting and production build pass. Final disposable
+database: **143 payments, 130 balanced journals, 260 entries, 142 outbox events**,
+with zero reconciliation mismatches. Milestone 5.9 is finalized as related commits on `feature/frontend`.

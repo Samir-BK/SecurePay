@@ -144,3 +144,9 @@ unsafe replacement requests. No cross-tab recovery, background recovery worker, 
 tokens, new endpoints or server-side revocation were added. Exact bigint monetary
 handling, backend authorization and database idempotency remain authoritative. Kafka,
 fraud detection and additional business features remain outside this milestone.
+
+## Follow-up in Milestone 5.9
+
+[Milestone 5.9](milestone-5.9-review.md) adds real authenticated cross-browser, rendered
+contrast, touch-emulation and native Chromium zoom checks, superseding the browser-access
+limitations recorded above. Screen-reader and physical-device verification remain manual.
