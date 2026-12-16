@@ -2,6 +2,8 @@
 import base64
 import sys
 import hashlib
+import shutil
+import re
 import json
 import uuid
 import os
@@ -43,7 +45,9 @@ def ready(url, process):
 with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
     try:
         # Never load repository .env files or reuse an existing database/container.
-        run([str(backend / "mvnw"), "-q", "-DskipTests", "package"], cwd=backend)
+        build_backend = Path(directory) / "backend"
+        shutil.copytree(backend, build_backend, ignore=shutil.ignore_patterns("target", ".git", ".env", ".env.*", "*.log", ".idea"))
+        run([str(build_backend / "mvnw"), "-q", "-DskipTests", "package"], cwd=build_backend)
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("SPRING_", "DB_", "JWT_", "SECUREPAY_"))
                and key not in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")}
@@ -60,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
             time.sleep(0.5)
         api_port = port()
         log = open(Path(directory) / "backend.log", "w")
-        api = subprocess.Popen(["java", "-jar", str(backend / "target/securepay-0.0.1-SNAPSHOT.jar"),
+        api = subprocess.Popen(["java", "-jar", str(build_backend / "target/securepay-0.0.1-SNAPSHOT.jar"),
                                 "--server.address=127.0.0.1", f"--server.port={api_port}"], cwd=directory, env=env, stdout=log, stderr=log, start_new_session=True)
         processes.append(api)
         ready(f"http://127.0.0.1:{api_port}/actuator/health", api)
@@ -124,7 +128,7 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
                                      "destinationId": funding_destination_id, "frozenId": funding_frozen_id,
                                      "pendingId": pending_funding_id, "pendingKey": pending_funding_key})
         vite_port = port()
-        proxy_env = {**os.environ, "BACKEND_PROXY_TARGET": f"http://127.0.0.1:{api_port}", "VITE_API_BASE_URL": "/api"}
+        proxy_env = {**os.environ, "BACKEND_PROXY_TARGET": f"http://127.0.0.1:{api_port}", "VITE_API_BASE_URL": "/api", "SECUREPAY_VITE_CACHE_DIR": str(Path(directory) / "vite-cache")}
         vite_log = open(Path(directory) / "vite.log", "w")
         # Vite 8 permits this independent proxy without stopping an existing developer server.
         vite = subprocess.Popen(["npm", "run", "dev", "--", "--port", str(vite_port), "--bypass-lock"], cwd=frontend, env=proxy_env, stdout=vite_log, stderr=vite_log, start_new_session=True)
@@ -169,6 +173,33 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
         verify_sql("SELECT balance FROM bank_accounts WHERE id = '" + funding_frozen_id + "';", "0.00")
         print("Administrator funding verified: customer balance 25.68 EUR, frozen balance 0.00; successful replay and PENDING recovery posted once.")
         print("Transfers verified: balances 87.66 / 12.34; 4 balanced journals, 8 entries, 6 outbox events, 1 unposted PENDING transfer intent; no reconciliation mismatches.")
+        if "--e2e" in sys.argv:
+            browser_fixture = json.dumps({"baseURL": f"http://127.0.0.1:{vite_port}", "container": name,
+                                          "adminEmail": admin_input["email"], "adminPassword": admin_input["password"]})
+            browser_args = [arg for arg in sys.argv if arg.startswith(("--project=", "--grep="))]
+            browser_process = subprocess.Popen(["npm", "run", "test:e2e", "--", *browser_args], cwd=frontend,
+                                               env={**os.environ, "SECUREPAY_E2E_FIXTURE": browser_fixture}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            processes.append(browser_process)
+            browser_stdout, _ = browser_process.communicate(timeout=950)
+            # Browser artifacts/traces are disabled; only synthetic fixtures appear in assertions.
+            browser_output = browser_stdout.replace(admin_input["password"], "[redacted]")
+            browser_output = re.sub(r"Browser-only-[a-f0-9-]+!", "[synthetic password redacted]", browser_output)
+            browser_output = re.sub(r"Bearer [A-Za-z0-9_.-]+", "Bearer [redacted]", browser_output)
+            print(browser_output, flush=True)
+            if browser_process.returncode:
+                raise RuntimeError("Isolated browser suite failed")
+            verify_sql("SELECT count(*) FROM (SELECT journal_id FROM ledger_entries GROUP BY journal_id HAVING count(*) <> 2 OR sum(CASE WHEN side='DEBIT' THEN amount ELSE -amount END) <> 0) bad;", "0")
+            verify_sql("SELECT count(*) FROM bank_accounts b WHERE b.balance <> (SELECT coalesce(sum(CASE WHEN e.side='CREDIT' THEN e.amount ELSE -e.amount END),0) FROM ledger_accounts a JOIN ledger_entries e ON e.ledger_account_id=a.id WHERE a.bank_account_id=b.id);", "0")
+            verify_sql("SELECT count(*) FROM payments p WHERE (p.status='COMPLETED') <> EXISTS(SELECT 1 FROM ledger_journals j WHERE j.payment_id=p.id);", "0")
+            verify_sql("SELECT count(*) FROM payments p WHERE (p.status <> 'PENDING') <> EXISTS(SELECT 1 FROM outbox_events o WHERE o.payment_id=p.id);", "0")
+            verify_sql("SELECT count(*) FROM payments p WHERE (SELECT count(*) FROM outbox_events o WHERE o.payment_id=p.id) <> CASE WHEN p.status='PENDING' THEN 0 ELSE 1 END;", "0")
+            verify_sql("SELECT count(*) FROM outbox_events o JOIN payments p ON p.id=o.payment_id WHERE o.payload->>'paymentId' IS DISTINCT FROM p.id::text OR o.payload->>'status' IS DISTINCT FROM p.status OR (o.payload->>'amount')::numeric IS DISTINCT FROM p.amount OR o.payload->>'currency' IS DISTINCT FROM p.currency OR o.payload->>'type' IS DISTINCT FROM p.type OR o.payload->>'destinationAccountId' IS DISTINCT FROM p.destination_account_id::text OR o.payload->>'sourceAccountId' IS DISTINCT FROM p.source_account_id::text OR o.aggregate_version <> p.version OR o.event_type <> CASE WHEN p.status='COMPLETED' THEN 'PaymentCompleted.v1' ELSE 'PaymentRejected.v1' END;", "0")
+            verify_sql("SELECT count(*) FROM (SELECT p.id FROM payments p JOIN ledger_journals j ON j.payment_id=p.id JOIN ledger_entries e ON e.journal_id=j.id GROUP BY p.id HAVING sum(e.amount) FILTER(WHERE e.side='DEBIT') <> p.amount OR sum(e.amount) FILTER(WHERE e.side='CREDIT') <> p.amount) bad;", "0")
+            verify_sql("SELECT count(*) FROM (SELECT coalesce(sum(CASE WHEN e.side='DEBIT' THEN e.amount ELSE -e.amount END) FILTER(WHERE a.kind='SYSTEM_ASSET'),0) assets, coalesce(sum(CASE WHEN e.side='CREDIT' THEN e.amount ELSE -e.amount END) FILTER(WHERE a.kind='CUSTOMER_LIABILITY'),0) liabilities FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.ledger_account_id) t WHERE assets <> liabilities;", "0")
+            totals = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc",
+                          "SELECT (SELECT count(*) FROM payments), (SELECT count(*) FROM ledger_journals), (SELECT count(*) FROM ledger_entries), (SELECT count(*) FROM outbox_events);"])
+            print("Browser financial totals (payments|journals|entries|outbox): " + totals, flush=True)
+            print("Browser database reconciliation: zero balance, journal, payment-state or outbox mismatches.", flush=True)
         if "--review" in sys.argv:
             # Public synthetic credentials only; never use these accounts outside this disposable DB.
             review_password = "Review-only-fixture-password-1234!"
