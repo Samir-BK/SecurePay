@@ -13,6 +13,13 @@ import { account } from '@/test/accounts'
 import type { Account } from '@/schemas/account'
 import { setViewport } from '@/test/viewport'
 import { theme } from '@/theme/theme'
+vi.mock('@/api/transactions', () => ({
+  transactionsApi: {
+    list: vi
+      .fn()
+      .mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0n, totalPages: 0 }),
+  },
+}))
 vi.mock('@/api/accounts', () => ({ accountsApi: { list: vi.fn(), get: vi.fn(), create: vi.fn() } }))
 const owner = {
   id: '550e8400-e29b-41d4-a716-446655440000',

@@ -2,6 +2,7 @@ import Button from '@mui/material/Button'
 import Paper from '@mui/material/Paper'
 import Typography from '@mui/material/Typography'
 import { Link, useParams } from 'react-router-dom'
+import { AccountTransactions } from '@/components/AccountTransactions'
 import { AccountError } from '@/components/AccountError'
 import { EmptyState } from '@/components/EmptyState'
 import { LoadingState } from '@/components/LoadingState'
@@ -41,37 +42,40 @@ export function AccountDetailsPage() {
           }}
         />
       ) : (
-        <Paper variant="outlined" sx={{ p: { xs: 3, md: 4 } }}>
-          <StatusChip status={query.data.status} />
-          <Typography
-            component="dl"
-            sx={{
-              m: 0,
-              mt: 3,
-              '& dt': { color: 'text.secondary', mt: 2 },
-              '& dd': { m: 0, mt: 0.5, overflowWrap: 'anywhere' },
-            }}
-          >
-            <dt>Account number</dt>
-            <dd style={{ fontFamily: 'monospace' }}>{query.data.accountNumber}</dd>
-            <dt>Balance</dt>
-            <dd>{formatMoney(query.data.balance)}</dd>
-            <dt>Currency</dt>
-            <dd>{query.data.currency}</dd>
-            <dt>Created</dt>
-            <dd>
-              <time dateTime={query.data.createdAt}>
-                {new Date(query.data.createdAt).toLocaleString('en-IE')}
-              </time>
-            </dd>
-            <dt>Last updated</dt>
-            <dd>
-              <time dateTime={query.data.updatedAt}>
-                {new Date(query.data.updatedAt).toLocaleString('en-IE')}
-              </time>
-            </dd>
-          </Typography>
-        </Paper>
+        <>
+          <Paper variant="outlined" sx={{ p: { xs: 3, md: 4 } }}>
+            <StatusChip status={query.data.status} />
+            <Typography
+              component="dl"
+              sx={{
+                m: 0,
+                mt: 3,
+                '& dt': { color: 'text.secondary', mt: 2 },
+                '& dd': { m: 0, mt: 0.5, overflowWrap: 'anywhere' },
+              }}
+            >
+              <dt>Account number</dt>
+              <dd style={{ fontFamily: 'monospace' }}>{query.data.accountNumber}</dd>
+              <dt>Balance</dt>
+              <dd>{formatMoney(query.data.balance)}</dd>
+              <dt>Currency</dt>
+              <dd>{query.data.currency}</dd>
+              <dt>Created</dt>
+              <dd>
+                <time dateTime={query.data.createdAt}>
+                  {new Date(query.data.createdAt).toLocaleString('en-IE')}
+                </time>
+              </dd>
+              <dt>Last updated</dt>
+              <dd>
+                <time dateTime={query.data.updatedAt}>
+                  {new Date(query.data.updatedAt).toLocaleString('en-IE')}
+                </time>
+              </dd>
+            </Typography>
+          </Paper>
+          <AccountTransactions key={query.data.id} accountId={query.data.id} />
+        </>
       )}
     </>
   )
