@@ -61,11 +61,20 @@ export function AuthLayout() {
       <Box sx={{ p: { xs: 3, sm: 5 }, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <Stack
           component="header"
-          direction="row"
-          sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 5 }}
+          direction={{ xs: 'column', sm: 'row' }}
+          sx={{
+            justifyContent: 'space-between',
+            alignItems: { xs: 'flex-start', sm: 'center' },
+            gap: 2,
+            mb: 5,
+          }}
         >
           {!wide && <Brand />}
-          <Link component={RouterLink} to="/dashboard" sx={{ ml: 'auto', fontSize: '0.875rem' }}>
+          <Link
+            component={RouterLink}
+            to="/dashboard"
+            sx={{ ml: { xs: 0, sm: 'auto' }, fontSize: '0.875rem' }}
+          >
             Go to workspace
           </Link>
         </Stack>

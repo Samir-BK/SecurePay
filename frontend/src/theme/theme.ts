@@ -1,6 +1,11 @@
 import { alpha, createTheme } from '@mui/material/styles'
 
-const focusRing = { outline: '3px solid #78a8eb', outlineOffset: 3 }
+export const accessibilityColors = { focus: '#2458a6', inputBorder: '#73839a' }
+const focusRing = {
+  outline: `3px solid ${accessibilityColors.focus}`,
+  outlineOffset: 3,
+  boxShadow: '0 0 0 3px #ffffff',
+}
 
 export const theme = createTheme({
   spacing: 8,
@@ -31,6 +36,8 @@ export const theme = createTheme({
     MuiCssBaseline: {
       styleOverrides: {
         body: { minWidth: 320 },
+        '*, *::before, *::after': { boxSizing: 'border-box' },
+        '[id], input, button, a, [tabindex]': { scrollMarginTop: 96 },
         'a:focus-visible, button:focus-visible, [tabindex]:focus-visible': focusRing,
         '@media (prefers-reduced-motion: reduce)': {
           '*, *::before, *::after': {
@@ -67,7 +74,15 @@ export const theme = createTheme({
     MuiChip: {
       styleOverrides: { root: { borderRadius: 6, fontWeight: 650 }, sizeSmall: { height: 26 } },
     },
-    MuiAlert: { styleOverrides: { root: { borderRadius: 10 } } },
+    MuiAlert: {
+      styleOverrides: {
+        root: { borderRadius: 10, minWidth: 0 },
+        message: { minWidth: 0, overflowWrap: 'anywhere' },
+      },
+    },
+    MuiMenuItem: {
+      styleOverrides: { root: { minHeight: 44, whiteSpace: 'normal', overflowWrap: 'anywhere' } },
+    },
     MuiLink: { defaultProps: { underline: 'hover' } },
     MuiListItemButton: {
       styleOverrides: {
@@ -84,6 +99,21 @@ export const theme = createTheme({
         },
       },
     },
-    MuiOutlinedInput: { styleOverrides: { root: { borderRadius: 8 } } },
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: {
+          borderRadius: 8,
+          '&:not(.Mui-disabled):not(.Mui-error) .MuiOutlinedInput-notchedOutline': {
+            borderColor: accessibilityColors.inputBorder,
+          },
+          '&:hover:not(.Mui-disabled):not(.Mui-error) .MuiOutlinedInput-notchedOutline': {
+            borderColor: '#53657a',
+          },
+          '&.Mui-focused:not(.Mui-error) .MuiOutlinedInput-notchedOutline': {
+            borderColor: '#173d75',
+          },
+        },
+      },
+    },
   },
 })

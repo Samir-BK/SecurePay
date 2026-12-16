@@ -28,16 +28,16 @@ export function MobileNavigation({ kind }: { kind: WorkspaceKind }) {
         onClose={close}
         variant="temporary"
         slotProps={{
-          paper: { sx: { width: 'min(84vw, 280px)', bgcolor: 'primary.dark', color: '#fff' } },
+          paper: {
+            id: 'mobile-navigation',
+            role: 'dialog',
+            'aria-modal': true,
+            'aria-label': `${kind === 'admin' ? 'Admin' : 'Customer'} navigation`,
+            sx: { width: 'min(84vw, 280px)', bgcolor: 'primary.dark', color: '#fff' },
+          },
         }}
       >
-        <Box
-          id="mobile-navigation"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${kind === 'admin' ? 'Admin' : 'Customer'} navigation`}
-          sx={{ height: '100%' }}
-        >
+        <Box sx={{ height: '100%' }}>
           <WorkspaceNavigation kind={kind} onClose={close} onNavigate={close} />
         </Box>
       </Drawer>

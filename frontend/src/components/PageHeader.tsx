@@ -1,3 +1,4 @@
+import Box from '@mui/material/Box'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import type { ReactNode } from 'react'
@@ -14,9 +15,9 @@ export function PageHeader({ title, description, eyebrow, action }: PageHeaderPr
     <Stack
       direction={{ xs: 'column', sm: 'row' }}
       spacing={2}
-      sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, mb: 4 }}
+      sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, mb: 4, minWidth: 0 }}
     >
-      <div>
+      <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
         {eyebrow && (
           <Typography variant="overline" color="text.secondary">
             {eyebrow}
@@ -30,8 +31,8 @@ export function PageHeader({ title, description, eyebrow, action }: PageHeaderPr
             {description}
           </Typography>
         )}
-      </div>
-      {action}
+      </Box>
+      {action && <Box sx={{ maxWidth: '100%', minWidth: 0, flexShrink: 0 }}>{action}</Box>}
     </Stack>
   )
 }
