@@ -1,11 +1,9 @@
-# SecurePay frontend — Phase 5, Milestone 5.2
+# SecurePay frontend — Phase 5, Milestone 5.3
 
-React/TypeScript/Vite application foundation with a navy banking design system,
-responsive authentication/customer/admin layouts, and nested placeholder routes.
-Authentication, dashboard data, forms, financial actions and API integration are not
-implemented. All routes, including admin routes, are public interface previews;
-layout separation is not an authorization boundary. The backend and Docker
-configuration are unchanged.
+React/TypeScript/Vite application with a navy banking design system, responsive
+layouts, functional registration/login, and role-protected customer/admin workspaces.
+Account, payment and funding pages remain placeholders without financial API calls.
+The backend, migrations and Docker configuration are unchanged.
 
 ## Setup and commands
 
@@ -54,28 +52,30 @@ and embedded in the build: never store credentials, tokens, or secrets in them.
 `BACKEND_PROXY_TARGET` is a development server setting, not a browser environment key.
 Only `.env.example` is committed; local environment files are ignored.
 
-Axios has the validated base URL, a 10-second timeout, JSON Accept header and no
-credentials/interceptors. TanStack Query is provided at application level, with a
-30-second query stale time and mutation retries disabled. There are no business API
-calls, token storage, auth context, or authentication behavior yet.
+Axios uses the validated base URL and a 10-second timeout. Public registration/login
+requests use a separate client. Authenticated requests attach an in-memory bearer token;
+absolute request targets and changes to the configured base URL are rejected. Use `/api`
+with the Vite proxy locally; production should provide a same-origin `/api` reverse proxy.
+An absolute cross-origin API URL requires backend CORS configuration, which this milestone
+does not change.
 
 ## Folder structure
 
 ```text
 src/
-  api/          # Axios transport configuration
+  api/          # Transport, auth API contracts and session interceptors
   assets/       # Local SVG branding
   components/   # Branding, navigation, headers, status/loading/empty/error states
   config/       # Validated environment and QueryClient factory
-  context/      # Material UI and QueryClient providers
+  context/      # Theme, QueryClient and Auth providers
   hooks/        # Typed RHF/Zod adapter and page-title hook
   layouts/      # Auth, customer, admin and shared responsive workspace shell
-  pages/        # Workspace/auth placeholders and not-found page
-  routes/       # Central lazy-loaded React Router route tree
-  schemas/      # Zod schemas and environment regression tests
+  pages/        # Login/registration forms, workspace placeholders and not-found page
+  routes/       # Lazy route tree and authentication/role guard
+  schemas/      # Environment/authentication schemas and regression tests
   theme/        # Material UI theme and system typography
   types/        # Strict Vite environment type declarations
-  utils/        # Reserved utility layer (.gitkeep until needed)
+  utils/        # Safe authentication error translation
   test/         # Testing Library cleanup and deterministic viewport helper
   App.tsx
   App.test.tsx
@@ -89,7 +89,7 @@ index.html. No external font or image service is needed.
 
 `useZodForm` connects React Hook Form to `zodResolver`, supports distinct typed input /
 parsed output, and defaults validation to blur/revalidation on change. It is infrastructure
-only: no actual auth or financial forms have been implemented.
+used by login and registration forms; financial forms remain out of scope.
 
 ## Quality configuration and verification
 
@@ -104,9 +104,12 @@ and replaces Oxlint with the requested ESLint setup. No compatibility peer overr
 or suppressed type errors were needed.
 
 Vitest runs in jsdom with jest-dom matchers, explicit cleanup, and mock resets. The
-45 tests cover nested routes, redirects, not-found navigation, active links, desktop /
-mobile layouts, drawer focus containment and restoration, Escape handling, keyboard
-navigation, shared states/status labels, environment validation, and the RHF/Zod adapter. No backend server or development database is used.
+83 unit/component tests cover authentication contracts, safe errors, login/registration,
+profile verification, guest/role guards, intended destinations, pending submission,
+logout/cache cleanup, expiration, overlapping sessions and stale response isolation,
+plus existing responsive navigation, shared states and environment validation.
+The normal suite mocks network calls. A separate real HTTP test uses the frontend API
+modules against the actual backend through the Vite proxy and disposable PostgreSQL.
 Run lint, typecheck, test, build and format:check before committing. Generated dist,
 node_modules, coverage, logs and TypeScript build metadata are not committed.
 
@@ -117,7 +120,7 @@ status colors, system typography and an 8px spacing scale. Component defaults pr
 consistent buttons, cards, chips, alerts and form outlines. Interactive elements have
 visible focus styles; buttons/icon buttons have at least 44px touch targets. Reduced
 motion preferences are respected. Status chips include readable labels, not just color.
-Only the neutral Preview status is shown in the live placeholder layouts.
+Workspace headers display a functional profile/sign-out menu instead of Preview status.
 
 | Route                 | Layout / placeholder                                          |
 | --------------------- | ------------------------------------------------------------- |
@@ -130,8 +133,8 @@ Only the neutral Preview status is shown in the live placeholder layouts.
 | `/admin/dashboard`    | Admin dashboard                                               |
 | `/admin/funding`      | Simulated funding placeholder                                 |
 | `/auth`               | Redirect to `/auth/login`                                     |
-| `/auth/login`         | Sign-in placeholder                                           |
-| `/auth/register`      | Registration placeholder                                      |
+| `/auth/login`         | Sign-in form                                                  |
+| `/auth/register`      | Registration form                                             |
 | `/login`, `/register` | Aliases redirecting to canonical auth routes                  |
 | Unknown routes        | Not-found page within the matching customer/admin/auth layout |
 
@@ -146,17 +149,74 @@ below that breakpoint.
 All layouts expose a main landmark and skip link; pages have one level-one heading
 and update the document title. Navigation links use React Router's `aria-current`
 state. Headers, branding, navigation and loading/empty/error/status components are
-reusable. Error retry actions are supplied through callbacks; no errors or loading
-states are connected to backend requests yet. Placeholder copy does not claim that
+reusable. Error retry actions are supplied through callbacks; authentication errors and loading
+states support authentication requests. Placeholder copy does not claim that
 accounts are empty or show fabricated balances, transactions, users or statistics.
 
-### Scope and review limitations
+## Authentication lifecycle and security decisions
 
-These routes have no authentication/role guards, token handling, API requests or
-business logic. Sign-in/registration are navigation-only previews without inputs or
-submission. Responsive keyboard behavior is covered in jsdom, but actual browsers,
-assistive technologies and device-specific behavior still need manual review.
-All Milestone 5.2 changes remain uncommitted for manual review on `feature/frontend`.
+- Registration sends only firstName, lastName, email and password; it creates a CUSTOMER
+  and returns a user DTO, without a token. The success state asks the user to sign in.
+- Login sends only email/password, validates the response, then calls `GET /api/users/me`.
+  The active profile and login identity/role must agree before entering a workspace.
+- RHF/Zod enforce required fields, 100-character names, 254-character email, registration
+  passwords of 12–72 characters and at most 72 UTF-8 bytes. Login permits older short
+  passwords. Passwords are never trimmed. Backend validation remains authoritative.
+- JWTs live only in a provider ref. No localStorage, sessionStorage, cookie, URL, query
+  cache or Axios default stores the token. Reloading or opening another tab requires login.
+- Expiration uses the earlier of JWT `exp` and `expiresIn`, checked each second, on focus /
+  visibility changes, and before API requests. Decoding `exp` is only a scheduling aid;
+  the backend verifies the signature and current user eligibility. API 401 expires the
+  matching session; 403 does not log the user out. There is no refresh-token endpoint.
+- Logout aborts pending login/profile requests, cancels queries and clears the query and
+  mutation caches. Session revisions reject stale responses, including identical JWTs
+  issued during successive logins in the same second. Interceptors are ejected on unmount.
+- Guests go to `/auth/login`. CUSTOMER and ADMIN workspaces require their corresponding
+  role; cross-role navigation redirects to the user's own dashboard. Login return paths
+  use a role-specific allowlist, preventing external or cross-role redirects.
+- Profile menu displays the authenticated name, email and role and supports sign-out.
+  Error messages are static/safe; backend field-error keys are allowlisted and raw server
+  messages, Axios diagnostics, passwords and tokens are never rendered or logged.
+
+### Isolated backend integration
+
+Run `python3 scripts/auth-integration.py` from frontend. Requires Docker, Java 21,
+Maven wrapper dependencies and the installed Node packages. The runner builds the
+unchanged backend, starts a new `postgres:17` container with generated credentials and
+an empty database, launches backend/Vite on loopback ports, and runs `npm run test:integration`.
+It verifies registration, duplicate-email rejection, invalid credentials, login, `/me`,
+customer/admin API isolation, invalid JWT expiration and logout through frontend API
+modules. It checks the test user count and removes the container and servers in `finally`.
+Do not run the integration test directly against a development or production API.
+Credentials and server logs are kept out of test output; temporary logs are deleted.
+The script does not read repository `.env` files for the backend or reuse development data.
+
+### Remaining limitations
+
+Client route guards improve navigation; the backend remains the authorization boundary.
+No refresh tokens, cross-tab logout, server-side JWT revocation, password reset or background
+profile polling are available. An inactive user is rejected by the backend on the next
+request; idle client profile data is not continuously refreshed. In-memory sessions are
+intentionally lost on reload. Real browser/device and assistive-technology review remains
+manual; automated UI tests run in jsdom, while integration validates real HTTP/API contracts.
+The production build succeeds with a Vite advisory for the 544 kB initial JavaScript
+chunk (175 kB gzip); further bundle splitting remains future performance work.
+No account/payment/funding UI, dashboard data, Kafka, fraud detection or backend changes
+are included. All Milestone 5.3 changes remain uncommitted on `feature/frontend` for review.
+
+## Milestone 5.3 changed files
+
+| Files                                                                                                                                         | Responsibility                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `src/api/auth.ts`, `src/api/client.ts`, `src/api/session.ts`                                                                                  | Public auth/profile APIs, authenticated transport, session isolation and expiration parsing |
+| `src/schemas/auth.ts`, `src/utils/auth-errors.ts`                                                                                             | Request/response contracts and safe validation/error messages                               |
+| `src/context/auth-context.ts`, `src/context/AuthProvider.tsx`, `src/context/AppProviders.tsx`, `src/hooks/useAuth.ts`                         | In-memory session state, profile verification, lifecycle and provider wiring                |
+| `src/pages/AuthPage.tsx`, `src/components/UserMenu.tsx`                                                                                       | Functional forms, profile display and logout                                                |
+| `src/routes/RequireAuth.tsx`, `src/routes/AppRoutes.tsx`                                                                                      | Authentication, role restrictions and nested routing                                        |
+| `src/layouts/AuthLayout.tsx`, `src/layouts/WorkspaceLayout.tsx`, `src/components/WorkspaceNavigation.tsx`                                     | Replace public preview labels and controls with authenticated workspace navigation          |
+| `src/App.test.tsx`, `src/api/session.test.ts`, `src/context/AuthProvider.test.tsx`, `src/pages/AuthPage.test.tsx`, `src/schemas/auth.test.ts` | Layout compatibility, transport, session, form and authorization regressions                |
+| `src/integration/auth.integration.ts`, `scripts/auth-integration.py`, `vitest.integration.config.ts`                                          | Real API contract test and disposable PostgreSQL/backend/Vite runner                        |
+| `package.json`, `vite.config.ts`, `tsconfig.node.json`, `README.md`                                                                           | Integration command, test separation, strict config checks and documentation                |
 
 ## Installed versions (2026-12-16)
 
