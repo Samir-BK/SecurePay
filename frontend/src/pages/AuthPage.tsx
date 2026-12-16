@@ -12,6 +12,7 @@ import { useZodForm } from '@/hooks/useZodForm'
 import { authApi } from '@/api/auth'
 import { loginSchema, registerSchema } from '@/schemas/auth'
 import type { RegisterRequest } from '@/schemas/auth'
+import { accountIdSchema } from '@/schemas/account'
 import { authError, validationFields } from '@/utils/auth-errors'
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   return <AuthForm key={mode} mode={mode} />
@@ -40,7 +41,18 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
         ? ['/admin/dashboard', '/admin/funding']
         : ['/dashboard', '/accounts', '/transfers', '/payments']
     return (
-      <Navigate to={typeof from === 'string' && allowed.includes(from) ? from : home} replace />
+      <Navigate
+        to={
+          typeof from === 'string' &&
+          (allowed.includes(from) ||
+            (auth.user.role === 'CUSTOMER' &&
+              /^\/accounts\/[^/]+$/.test(from) &&
+              accountIdSchema.safeParse(from.split('/')[2]).success))
+            ? from
+            : home
+        }
+        replace
+      />
     )
   }
   const submit = form.handleSubmit(async (values) => {
