@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { env } from '@/config/env'
 
-// Infrastructure only: no requests, credentials, or authentication interceptors yet.
+// AuthProvider installs and removes session-scoped interceptors.
 export const apiClient = axios.create({
   baseURL: env.VITE_API_BASE_URL,
   timeout: 10_000,
