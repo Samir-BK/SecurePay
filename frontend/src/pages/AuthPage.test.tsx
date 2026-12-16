@@ -6,8 +6,13 @@ import { AxiosError } from 'axios'
 import App from '@/App'
 import { AppProviders } from '@/context/AppProviders'
 import { authApi } from '@/api/auth'
+import { accountsApi } from '@/api/accounts'
+import { account } from '@/test/accounts'
 import { setViewport } from '@/test/viewport'
 vi.mock('@/api/auth', () => ({ authApi: { login: vi.fn(), profile: vi.fn(), register: vi.fn() } }))
+vi.mock('@/api/accounts', () => ({
+  accountsApi: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), create: vi.fn() },
+}))
 const profile = {
   id: '550e8400-e29b-41d4-a716-446655440000',
   firstName: 'Ada',
@@ -34,6 +39,8 @@ async function credentials() {
 }
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(accountsApi.list).mockResolvedValue([])
+  vi.mocked(accountsApi.get).mockResolvedValue(account)
   setViewport(1280)
   vi.mocked(authApi.login).mockResolvedValue({
     accessToken: `x.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 }))}.x`,
@@ -87,6 +94,14 @@ describe('forms and protected routes', () => {
     await browser.click(screen.getByRole('menuitem', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible()
   })
+  it('returns to an owned account details path after login', async () => {
+    setup(`/accounts/${account.id}`)
+    const browser = await credentials()
+    await browser.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { name: 'Account details' })).toBeVisible()
+    expect(await screen.findByText(account.accountNumber)).toBeVisible()
+    expect(accountsApi.get).toHaveBeenCalledWith(account.id, expect.any(AbortSignal))
+  })
   it('blocks customer access to admin workspace after login', async () => {
     setup('/admin/funding')
     const browser = await credentials()
@@ -105,7 +120,7 @@ describe('forms and protected routes', () => {
     await browser.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByRole('heading', { name: 'Admin dashboard' })).toBeVisible()
   })
-  it.each(['https://outside.test', '//outside.test', '/admin/funding'])(
+  it.each(['https://outside.test', '//outside.test', '/admin/funding', '/accounts/not-an-id'])(
     'ignores unsafe login return destination %s',
     async (from) => {
       setup('/auth/login', from)
