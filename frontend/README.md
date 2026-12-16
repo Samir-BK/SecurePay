@@ -1,9 +1,10 @@
-# SecurePay frontend — Phase 5, Milestone 5.4
+# SecurePay frontend — Phase 5, Milestone 5.5
 
 React/TypeScript/Vite application with a navy banking design system, responsive
 layouts, functional registration/login, and role-protected customer/admin workspaces.
 The customer dashboard, account listing, account details and creation dialog use real
-account APIs. Payment, transfer and funding interfaces remain placeholders.
+account APIs. A three-step money transfer workflow supports confirmed intents, payment
+results and safe idempotent recovery. Payment history and funding interfaces remain placeholders.
 The backend, migrations and Docker configuration are unchanged.
 
 ## Setup and commands
@@ -105,12 +106,14 @@ and replaces Oxlint with the requested ESLint setup. No compatibility peer overr
 or suppressed type errors were needed.
 
 Vitest runs in jsdom with jest-dom matchers, explicit cleanup, and mock resets. The
-123 unit/component tests cover exact monetary parsing/formatting, account API contracts,
+171 unit/component tests cover exact monetary parsing/formatting, account API contracts,
 account creation/invalidation, ownership errors, responsive account pages, and authentication contracts, safe errors, login/registration,
 profile verification, guest/role guards, intended destinations, pending submission,
 logout/cache cleanup, expiration, overlapping sessions and stale response isolation,
 plus existing responsive navigation, shared states and environment validation.
-The normal suite mocks network calls. Two separate real HTTP tests use the frontend API
+Transfer validation, exact serialization, review/confirmation, concurrent submissions,
+uncertain recovery, session isolation and cache invalidation are also covered.
+The normal suite mocks network calls. Three separate real HTTP tests use the frontend API
 modules against the actual backend through the Vite proxy and disposable PostgreSQL.
 Run lint, typecheck, test, build and format:check before committing. Generated dist,
 node_modules, coverage, logs and TypeScript build metadata are not committed.
@@ -191,9 +194,18 @@ It verifies registration, duplicate-email rejection, invalid credentials, login,
 customer/admin API isolation, invalid JWT expiration and logout through frontend API
 modules. It also verifies empty account lists, creation, retrieval, query invalidation,
 unique account numbers, zero balances and ownership isolation between two customers.
-It checks the test user count and verifies three EUR ACTIVE zero-balance bank accounts
-each have a corresponding customer ledger account. It preserves any existing Vite
-development server by starting a separate proxy with `--bypass-lock`. It checks cleanup and removes the container and servers in `finally`.
+For transfer fixtures only, it registers an administrator and two customers in the empty
+database, promotes only the fixture administrator using isolated SQL, and seeds 100 EUR
+through the existing backend funding endpoint. No funding interface is implemented.
+The transfer test submits concurrent duplicates, verifies completed/rejected replays and
+409 conflicts, and checks sender/recipient balances of 87.66 / 12.34 EUR. SQL verification
+checks five customer ledger accounts, two balanced journals, four entries, three terminal
+payments/outbox events and zero account-ledger reconciliation mismatches.
+The runner preserves an existing Vite server by launching a separate random-port proxy
+with `--bypass-lock`, then removes only its own container/process groups in `finally`.
+Fixture tokens are passed only to Node integration tests through a non-VITE environment
+variable and Vitest provide/inject; they are never embedded in the browser build.
+`npm run test:integration` requires this runner's fixture environment.
 Do not run the integration test directly against a development or production API.
 Credentials and server logs are kept out of test output; temporary logs are deleted.
 The script does not read repository `.env` files for the backend or reuse development data.
@@ -206,10 +218,80 @@ profile polling are available. An inactive user is rejected by the backend on th
 request; idle client profile data is not continuously refreshed. In-memory sessions are
 intentionally lost on reload. Real browser/device and assistive-technology review remains
 manual; automated UI tests run in jsdom, while integration validates real HTTP/API contracts.
-The production build succeeds with a Vite advisory for the 545 kB initial JavaScript
-chunk (176 kB gzip); further bundle splitting remains future performance work.
-No payment/transfer/funding UI, transaction history, Kafka, fraud detection or backend changes
-are included. All Milestone 5.4 changes remain uncommitted on `feature/frontend` for review.
+The production build succeeds with a Vite advisory for the 571 kB initial JavaScript
+chunk (184 kB gzip); further bundle splitting remains future performance work.
+No payment history, transaction history, funding UI, Kafka, fraud detection or backend changes
+are included. All Milestone 5.5 changes remain uncommitted on `feature/frontend` for review.
+
+## Money transfers: workflow and recovery
+
+Backend contracts were inspected before implementation: `TransferPaymentRequest`,
+`TransferRequest`, `PaymentResponse`, `PaymentController`, `PaymentApiSupport`, acceptance /
+posting services, global errors, and `backend/docs/payment-api.md`. The workflow is:
+
+1. **Details:** choose an owned ACTIVE source account, enter a distinct recipient account
+   UUID and positive EUR amount with at most 17 integer digits and two fractional digits.
+   There is no backend recipient lookup endpoint. The recipient's 20-digit account number
+   cannot be used; the UI explains that UUID existence/eligibility is checked on submission.
+   Current source balance checks are advisory; the backend remains authoritative.
+2. **Review and confirm:** show the exact source, recipient and EUR amount. Editing remains
+   possible before confirmation. Confirmation freezes a canonical payload and generates one
+   Web Crypto `crypto.randomUUID()` idempotency key (requires HTTPS or secure localhost).
+3. **Payment result:** display COMPLETED, PENDING or durable REJECTED results. Backend
+   failure codes map to safe messages, including insufficient funds and overflow. A new
+   REJECTED payment is still an accepted HTTP 201; the status in the DTO determines outcome.
+
+`POST /api/payments/transfers` sends only sourceAccountId, destinationAccountId and amount,
+with the original `Idempotency-Key`. The amount is emitted as an exact JSON numeric literal
+from bigint cents, never a JS number. Responses and `GET /api/payments/{id}` are parsed with
+lossless-json and Zod. Payment identity, type, account IDs, amount, currency, terminal-state
+fields and replay metadata must agree with the confirmed intent. REJECTED responses have
+a failure code and null completedAt, matching the backend DTO/database contract.
+
+- A single in-memory intent per customer survives route changes and logout/re-login in the
+  same application instance. Different customers cannot see or replay it. Intent metadata
+  is retained specifically for recovery; JWTs remain memory-only and logout clears private
+  query/mutation caches as before. No key/payload/token is persisted in browser storage.
+- Synchronous intent/key guards and per-key in-flight locks prevent duplicate submissions.
+  POST mutations have retry disabled. A network error or 503 never creates a new key and
+  never automatically resubmits. Account queries are invalidated after outcomes, including
+  uncertain outcomes where posting may already have committed.
+- A valid payment Location on 503 is reduced to an ID, never followed as an arbitrary URL.
+  The first known payment ID is retained. **Check payment status** performs a read-only GET.
+  **Retry original transfer** first checks a known payment; terminal results stop there,
+  PENDING permits the identical POST/key, and failed GETs stop without posting. If no ID
+  was received, explicit retry resends only the identical POST/key.
+- 409 conflicts, authorization and validation failures preserve the intent and block a
+  replacement request. They never silently generate a new key. Unknown/blocked outcomes
+  require verification rather than a potentially duplicate payment. This conservative flow
+  also means a syntactically valid but unavailable recipient may require administrator
+  verification; no server-assisted intent lookup by key or repair endpoint exists.
+- New transfer creation requires a verified terminal result and an explicit **Start a new
+  transfer** action. Pending/uncertain/blocked/conflicting intents cannot be edited or replaced.
+- Unresolved transfers register a beforeunload warning. Session storage keeps only a boolean
+  `securepay.transfer.unresolved` marker. Reloading loses the actual key/payload; the marker
+  blocks creation in that tab and tells the user to verify the previous payment with an
+  administrator. It cannot reconstruct or automatically recover a lost intent. Browser
+  storage/unload warnings are best effort; closing a tab, unavailable storage, a new tab or
+  another device cannot be protected by this client-only mechanism. No exactly-once claim
+  is made across lost client state. There is deliberately no one-click bypass of the warning.
+- No automatic payment polling or recovery worker is added. Recovery actions are explicit.
+  Layouts are responsive, inputs use decimal keyboard hints and visible errors, and review /
+  result headings receive keyboard focus when advancing steps. Real device and assistive
+  technology verification remains manual.
+
+## Milestone 5.5 changed files
+
+| Files                                                                                                                                                          | Responsibility                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/api/payments.ts`, `src/schemas/payment.ts`, `src/schemas/transfer.ts`                                                                                     | Exact payment transport, DTO/lifecycle validation and transfer input rules            |
+| `src/utils/money.ts`, `src/utils/transfer-errors.ts`                                                                                                           | Canonical decimal serialization and safe result/error messages                        |
+| `src/context/transfer-context.ts`, `src/context/TransferProvider.tsx`, `src/hooks/useTransfer.ts`                                                              | Stable customer-scoped intents, keys, single-flight recovery and account invalidation |
+| `src/pages/TransferPage.tsx`                                                                                                                                   | Details, review/confirmation and result interface                                     |
+| `src/context/AppProviders.tsx`, `src/routes/AppRoutes.tsx`, `src/pages/WorkspacePage.tsx`                                                                      | Provider/route integration and removal of the transfer placeholder                    |
+| `src/test/payments.ts`, `src/schemas/transfer.test.ts`, `src/api/payments.test.ts`, `src/context/TransferProvider.test.tsx`, `src/pages/TransferPage.test.tsx` | Fixtures plus validation, monetary, API, lifecycle, concurrency and UI regressions    |
+| `src/integration/transfer-fixture.ts`, `src/integration/transfers.integration.ts`, `vitest.integration.config.ts`, `scripts/auth-integration.py`               | Isolated funded fixtures, real transfers/replays and database reconciliation          |
+| `README.md`                                                                                                                                                    | Workflow, recovery policy, tests and remaining limitations                            |
 
 ## Customer accounts: contracts and design
 
