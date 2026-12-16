@@ -46,7 +46,7 @@ export function WorkspaceNavigation({ kind, onNavigate, onClose }: WorkspaceNavi
               <ListItemButton
                 component={NavLink}
                 to={path}
-                end
+                end={path !== '/accounts'}
                 onClick={onNavigate}
                 sx={{
                   color: '#e5edf8',
