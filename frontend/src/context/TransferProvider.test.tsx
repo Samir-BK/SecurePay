@@ -7,6 +7,7 @@ import { AuthContext } from '@/context/auth-context'
 import { TransferProvider } from '@/context/TransferProvider'
 import { useTransfer } from '@/hooks/useTransfer'
 import { paymentsApi } from '@/api/payments'
+import { historyKeys } from '@/config/history-keys'
 import { accountKeys } from '@/hooks/useAccounts'
 import { payment, payload } from '@/test/payments'
 import type { User } from '@/schemas/auth'
@@ -110,6 +111,31 @@ describe('recoverable transfer intent', () => {
     expect(sessionStorage.getItem('securepay.transfer.unresolved')).toBeNull()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: accountKeys.all(owner.id) })
   })
+  it.each(['COMPLETED', 'PENDING', 'REJECTED', 'UNCERTAIN'] as const)(
+    'invalidates owner payment and transaction histories after %s',
+    async (status) => {
+      if (status === 'UNCERTAIN')
+        vi.mocked(paymentsApi.transfer).mockRejectedValue(new AxiosError('network'))
+      else
+        vi.mocked(paymentsApi.transfer).mockResolvedValue({
+          payment: {
+            ...payment,
+            status,
+            failureCode: status === 'REJECTED' ? 'INSUFFICIENT_FUNDS' : null,
+            completedAt: status === 'COMPLETED' ? payment.completedAt : null,
+          },
+          replayed: false,
+        })
+      const { cache } = setup()
+      const invalidate = vi.spyOn(cache, 'invalidateQueries')
+      await userEvent.setup().click(screen.getByText('Confirm'))
+      await waitFor(() =>
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: historyKeys.payments(owner.id) }),
+      )
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: historyKeys.transactions(owner.id) })
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: accountKeys.all(owner.id) })
+    },
+  )
   it('retains the original key/payload after network uncertainty and never auto retries', async () => {
     vi.mocked(paymentsApi.transfer)
       .mockRejectedValueOnce(new AxiosError('network'))
