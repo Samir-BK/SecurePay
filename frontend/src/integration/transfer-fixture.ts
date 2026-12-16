@@ -1,6 +1,7 @@
 export interface TransferFixture {
   senderToken: string
   recipientToken: string
+  pendingId: string
   sourceId: string
   destinationId: string
 }

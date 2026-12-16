@@ -1,5 +1,7 @@
 """Disposable PostgreSQL + unchanged backend + Vite proxy auth/account/transfer smoke. Requires Docker/Java/Maven/Node."""
 import base64
+import sys
+import hashlib
 import json
 import uuid
 import os
@@ -47,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
                and key not in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")}
         env.update(DB_HOST="127.0.0.1", DB_NAME="securepay_auth_smoke", DB_USERNAME="smoke",
                    DB_PASSWORD=secrets.token_urlsafe(24), JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode(),
-                   JWT_EXPIRATION_SECONDS="60", SPRING_PROFILES_ACTIVE="", SPRING_CONFIG_LOCATION="classpath:/application.properties")
+                   JWT_EXPIRATION_SECONDS="900" if "--review" in sys.argv else "60", SPRING_PROFILES_ACTIVE="", SPRING_CONFIG_LOCATION="classpath:/application.properties")
         run(["docker", "run", "--detach", "--rm", "--name", name, "-p", "127.0.0.1::5432",
              "-e", "POSTGRES_USER=smoke", "-e", "POSTGRES_DB=securepay_auth_smoke", "-e", "POSTGRES_PASSWORD", "postgres:17"],
             env={**env, "POSTGRES_PASSWORD": env["DB_PASSWORD"]})
@@ -95,8 +97,32 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
         funded = fixture_request("POST", "/api/admin/payments/funding", {"destinationAccountId": source["id"], "amount": 100}, admin_token)
         if funded["status"] != "COMPLETED":
             raise RuntimeError("Isolated transfer fixture funding failed")
+        # Seed one durable PENDING intent for history reads only; it has no postings/outbox.
+        pending_id = str(uuid.uuid4())
+        sender_id = str(uuid.UUID(sender["id"]))
+        source_id = str(uuid.UUID(source["id"]))
+        destination_id = str(uuid.UUID(destination["id"]))
+        fingerprint = hashlib.sha256(f"TRANSFER\n{sender_id}\n{source_id}\n{destination_id}\n1.23\nEUR".encode()).hexdigest()
+        run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-c",
+             f"INSERT INTO payments(id, initiated_by, type, source_account_id, destination_account_id, amount, idempotency_key, request_hash) VALUES ('{pending_id}', '{sender_id}', 'TRANSFER', '{source_id}', '{destination_id}', 1.23, '{uuid.uuid4()}', decode('{fingerprint}', 'hex'));" ])
         transfer_fixture = json.dumps({"senderToken": sender_token, "recipientToken": recipient_token,
-                                       "sourceId": source["id"], "destinationId": destination["id"]})
+                                       "pendingId": pending_id, "sourceId": source["id"], "destinationId": destination["id"]})
+        # Funding fixtures use different customer accounts, so history assertions stay isolated.
+        funding_input, funding_customer = fixture_customer()
+        funding_customer_token = fixture_request("POST", "/api/auth/login", {"email": funding_input["email"], "password": funding_input["password"]})["accessToken"]
+        funding_destination = fixture_request("POST", "/api/accounts", token=funding_customer_token)
+        funding_frozen = fixture_request("POST", "/api/accounts", token=funding_customer_token)
+        funding_destination_id = str(uuid.UUID(funding_destination["id"]))
+        funding_frozen_id = str(uuid.UUID(funding_frozen["id"]))
+        run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-c",
+             f"UPDATE bank_accounts SET status = 'FROZEN' WHERE id = '{funding_frozen_id}';"])
+        pending_funding_id, pending_funding_key = str(uuid.uuid4()), str(uuid.uuid4())
+        pending_funding_hash = hashlib.sha256(f"SIMULATED_FUNDING\n{admin_id}\n{funding_destination_id}\n0.01\nEUR".encode()).hexdigest()
+        run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-c",
+             f"INSERT INTO payments(id, initiated_by, type, destination_account_id, amount, idempotency_key, request_hash) VALUES ('{pending_funding_id}', '{admin_id}', 'SIMULATED_FUNDING', '{funding_destination_id}', 0.01, '{pending_funding_key}', decode('{pending_funding_hash}', 'hex'));" ])
+        funding_fixture = json.dumps({"adminToken": admin_token, "customerToken": funding_customer_token,
+                                     "destinationId": funding_destination_id, "frozenId": funding_frozen_id,
+                                     "pendingId": pending_funding_id, "pendingKey": pending_funding_key})
         vite_port = port()
         proxy_env = {**os.environ, "BACKEND_PROXY_TARGET": f"http://127.0.0.1:{api_port}", "VITE_API_BASE_URL": "/api"}
         vite_log = open(Path(directory) / "vite.log", "w")
@@ -115,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
                 reason = "Vite dependency resolution error"
             raise RuntimeError(reason) from None
         result = subprocess.run(["npm", "run", "test:integration"], cwd=frontend,
-                                env={**os.environ, "VITE_API_BASE_URL": f"http://127.0.0.1:{vite_port}/api", "SECUREPAY_TRANSFER_FIXTURE": transfer_fixture}, capture_output=True, text=True)
+                                env={**os.environ, "VITE_API_BASE_URL": f"http://127.0.0.1:{vite_port}/api", "SECUREPAY_TRANSFER_FIXTURE": transfer_fixture, "SECUREPAY_FUNDING_FIXTURE": funding_fixture}, capture_output=True, text=True)
         if result.returncode:
             raise RuntimeError("Real-backend auth/account/transfer test failed; detailed output withheld to avoid logging credentials")
         print(result.stdout)
@@ -124,20 +150,47 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
         print(f"Disposable database verified: {rows} test users; no development database accessed.")
         integrity = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc",
                          "SELECT count(*), count(*) FILTER (WHERE balance = 0 AND currency = 'EUR' AND status = 'ACTIVE'), (SELECT count(*) FROM ledger_accounts WHERE bank_account_id IS NOT NULL) FROM bank_accounts;"])
-        if integrity != "5|3|5":
+        if integrity != "7|3|7":
             raise RuntimeError("Disposable account/ledger consistency verification failed")
-        print("Database verified: 5 EUR ACTIVE accounts with customer ledger accounts; 3 remain at zero.")
+        print("Database verified: 7 customer ledger accounts; 3 ACTIVE accounts remain at zero plus 1 frozen zero-balance fixture.")
         def verify_sql(sql, expected):
             actual = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc", sql])
             if actual != expected:
                 raise RuntimeError("Isolated financial integrity verification failed")
         verify_sql("SELECT balance FROM bank_accounts WHERE id = '" + str(uuid.UUID(source["id"])) + "';", "87.66")
         verify_sql("SELECT balance FROM bank_accounts WHERE id = '" + str(uuid.UUID(destination["id"])) + "';", "12.34")
-        verify_sql("SELECT count(*) FILTER (WHERE status='COMPLETED'), count(*) FILTER (WHERE status='REJECTED'), count(*) FILTER (WHERE status='PENDING') FROM payments;", "2|1|0")
-        verify_sql("SELECT (SELECT count(*) FROM ledger_journals), (SELECT count(*) FROM ledger_entries), (SELECT count(*) FROM outbox_events);", "2|4|3")
+        verify_sql("SELECT count(*) FILTER (WHERE status='COMPLETED'), count(*) FILTER (WHERE status='REJECTED'), count(*) FILTER (WHERE status='PENDING') FROM payments;", "4|2|1")
+        verify_sql("SELECT (SELECT count(*) FROM ledger_journals), (SELECT count(*) FROM ledger_entries), (SELECT count(*) FROM outbox_events);", "4|8|6")
         verify_sql("SELECT count(*) FROM (SELECT journal_id FROM ledger_entries GROUP BY journal_id HAVING count(*) <> 2 OR sum(CASE WHEN side='DEBIT' THEN amount ELSE -amount END) <> 0) bad;", "0")
         verify_sql("SELECT count(*) FROM bank_accounts b WHERE b.balance <> (SELECT coalesce(sum(CASE WHEN e.side='CREDIT' THEN e.amount ELSE -e.amount END),0) FROM ledger_accounts a JOIN ledger_entries e ON e.ledger_account_id=a.id WHERE a.bank_account_id=b.id);", "0")
-        print("Transfers verified: balances 87.66 / 12.34; 2 balanced journals, 4 entries, 3 outbox events; no reconciliation mismatches.")
+        verify_sql("SELECT count(*) FROM ledger_journals WHERE payment_id = '" + pending_id + "';", "0")
+        verify_sql("SELECT count(*) FROM outbox_events WHERE payment_id = '" + pending_id + "';", "0")
+        verify_sql("SELECT balance FROM bank_accounts WHERE id = '" + funding_destination_id + "';", "25.68")
+        verify_sql("SELECT balance FROM bank_accounts WHERE id = '" + funding_frozen_id + "';", "0.00")
+        print("Administrator funding verified: customer balance 25.68 EUR, frozen balance 0.00; successful replay and PENDING recovery posted once.")
+        print("Transfers verified: balances 87.66 / 12.34; 4 balanced journals, 8 entries, 6 outbox events, 1 unposted PENDING transfer intent; no reconciliation mismatches.")
+        if "--review" in sys.argv:
+            # Public synthetic credentials only; never use these accounts outside this disposable DB.
+            review_password = "Review-only-fixture-password-1234!"
+            def review_user(email, admin_role=False):
+                identity = fixture_request("POST", "/api/auth/register", {"firstName": "Accessibility", "lastName": "Review", "email": email, "password": review_password})
+                if admin_role:
+                    review_id = str(uuid.UUID(identity["id"]))
+                    run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-c", f"UPDATE users SET role='ADMIN' WHERE id='{review_id}';"])
+                return fixture_request("POST", "/api/auth/login", {"email": email, "password": review_password})["accessToken"]
+            review_customer = review_user("review-customer@securepay.test")
+            review_admin = review_user("review-admin@securepay.test", True)
+            review_source = fixture_request("POST", "/api/accounts", token=review_customer)
+            review_destination = fixture_request("POST", "/api/accounts", token=review_customer)
+            review_payment = fixture_request("POST", "/api/admin/payments/funding", {"destinationAccountId": review_source["id"], "amount": 50}, review_admin)
+            print(f"Browser review URL: http://127.0.0.1:{vite_port}", flush=True)
+            print(f"Browser review account ID: {review_source['id']}; payment ID: {review_payment['id']}", flush=True)
+            print("Disposable browser review is ready; interrupt this runner to clean it up.", flush=True)
+            try:
+                while True:
+                    time.sleep(0.5)
+            except KeyboardInterrupt:
+                pass
     finally:
         for process in reversed(processes):
             if process.poll() is not None:

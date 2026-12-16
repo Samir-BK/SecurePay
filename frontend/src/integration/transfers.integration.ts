@@ -1,5 +1,6 @@
 import { inject, describe, expect, it } from 'vitest'
 import { paymentsApi } from '@/api/payments'
+import { transactionsApi } from '@/api/transactions'
 import { accountsApi } from '@/api/accounts'
 import { bindSession } from '@/api/session'
 import type { TransferFixture } from '@/integration/transfer-fixture'
@@ -55,6 +56,60 @@ describe('real backend transfers and idempotent recovery', () => {
       expect((await accountsApi.get(fixture.destinationId)).balance).toBe(1234n)
       expect((await paymentsApi.get(replay.payment.id)).status).toBe('COMPLETED')
       expect(await status(() => paymentsApi.transfer(payload, crypto.randomUUID()))).toBe(404)
+    } finally {
+      cleanup()
+    }
+  })
+  it('paginates lifecycle history and shows only completed account ledger transactions', async () => {
+    const fixture: TransferFixture = inject('transferFixture')
+    let token: string | null = fixture.senderToken
+    const cleanup = bindSession(
+      () => token,
+      () => {
+        token = null
+      },
+    )
+    try {
+      const first = await paymentsApi.list(0, 2)
+      const next = await paymentsApi.list(1, 2)
+      expect(first.totalElements).toBe(4n)
+      expect(first.totalPages).toBe(2)
+      const all = [...first.content, ...next.content]
+      expect(new Set(all.map((row) => row.id)).size).toBe(4)
+      expect(all.map((row) => row.status).sort()).toEqual([
+        'COMPLETED',
+        'COMPLETED',
+        'PENDING',
+        'REJECTED',
+      ])
+      const ids = all.map((row) => `${row.createdAt}|${row.id}`)
+      expect(ids).toEqual([...ids].sort().reverse())
+      expect((await paymentsApi.get(fixture.pendingId)).status).toBe('PENDING')
+      const funding = all.find((row) => row.type === 'SIMULATED_FUNDING')
+      expect(funding?.sourceAccountId).toBeNull()
+      const source = await transactionsApi.list(fixture.sourceId, 0, 20)
+      expect(source.totalElements).toBe(2n)
+      expect(source.content.map((row) => `${row.side}:${row.amount}`).sort()).toEqual([
+        'CREDIT:10000',
+        'DEBIT:1234',
+      ])
+      const notPosted = all.filter((row) => row.status !== 'COMPLETED').map((row) => row.id)
+      expect(source.content.every((row) => !notPosted.includes(row.paymentId))).toBe(true)
+      const transactionFirst = await transactionsApi.list(fixture.sourceId, 0, 1)
+      const transactionNext = await transactionsApi.list(fixture.sourceId, 1, 1)
+      expect(transactionFirst.content[0]?.id).not.toBe(transactionNext.content[0]?.id)
+      token = fixture.recipientToken
+      const incoming = await transactionsApi.list(fixture.destinationId, 0, 20)
+      expect(incoming.content).toHaveLength(1)
+      expect(incoming.content[0]?.side).toBe('CREDIT')
+      expect(incoming.content[0]?.amount).toBe(1234n)
+      const recipient = await paymentsApi.list(0, 20)
+      expect(recipient.totalElements).toBe(3n)
+      expect(recipient.content.every((row) => row.type === 'TRANSFER')).toBe(true)
+      expect(await status(() => transactionsApi.list(fixture.sourceId, 0, 20))).toBe(404)
+      if (!funding) throw new Error('Expected fixture funding payment')
+      expect(await status(() => paymentsApi.get(funding.id))).toBe(404)
+      expect(await status(() => paymentsApi.get('550e8400-e29b-41d4-a716-446655440099'))).toBe(404)
     } finally {
       cleanup()
     }
