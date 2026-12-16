@@ -6,6 +6,9 @@ import App from '@/App'
 import { AppProviders } from '@/context/AppProviders'
 import { setViewport } from '@/test/viewport'
 
+vi.mock('@/api/accounts', () => ({
+  accountsApi: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), create: vi.fn() },
+}))
 const session = vi.hoisted(() => ({ role: 'CUSTOMER' }))
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
