@@ -1,5 +1,7 @@
-"""Disposable PostgreSQL + unchanged backend + Vite proxy auth/account smoke. Requires Docker/Java/Maven/Node."""
+"""Disposable PostgreSQL + unchanged backend + Vite proxy auth/account/transfer smoke. Requires Docker/Java/Maven/Node."""
 import base64
+import json
+import uuid
 import os
 from pathlib import Path
 import secrets
@@ -60,6 +62,41 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
                                 "--server.address=127.0.0.1", f"--server.port={api_port}"], cwd=directory, env=env, stdout=log, stderr=log, start_new_session=True)
         processes.append(api)
         ready(f"http://127.0.0.1:{api_port}/actuator/health", api)
+        # All fixture mutations target only the new disposable database and backend.
+        def fixture_request(method, path, body=None, token=None):
+            headers = {"Content-Type": "application/json"}
+            if token:
+                headers["Authorization"] = "Bearer " + token
+            if path == "/api/admin/payments/funding":
+                headers["Idempotency-Key"] = str(uuid.uuid4())
+            request = urllib.request.Request(f"http://127.0.0.1:{api_port}" + path,
+                                             data=json.dumps(body).encode() if body is not None else None,
+                                             headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    return json.loads(response.read())
+            except urllib.error.HTTPError as error:
+                raise RuntimeError(f"Isolated fixture request failed with HTTP {error.code}") from None
+        def fixture_customer():
+            credentials = {"firstName": "Transfer", "lastName": "Fixture", "email": str(uuid.uuid4()) + "@securepay.test", "password": secrets.token_urlsafe(24)}
+            identity = fixture_request("POST", "/api/auth/register", credentials)
+            return credentials, identity
+        admin_input, admin = fixture_customer()
+        admin_id = str(uuid.UUID(admin["id"]))
+        run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-c",
+             f"UPDATE users SET role = 'ADMIN' WHERE id = '{admin_id}';"])
+        admin_token = fixture_request("POST", "/api/auth/login", {"email": admin_input["email"], "password": admin_input["password"]})["accessToken"]
+        sender_input, sender = fixture_customer()
+        recipient_input, recipient = fixture_customer()
+        sender_token = fixture_request("POST", "/api/auth/login", {"email": sender_input["email"], "password": sender_input["password"]})["accessToken"]
+        recipient_token = fixture_request("POST", "/api/auth/login", {"email": recipient_input["email"], "password": recipient_input["password"]})["accessToken"]
+        source = fixture_request("POST", "/api/accounts", token=sender_token)
+        destination = fixture_request("POST", "/api/accounts", token=recipient_token)
+        funded = fixture_request("POST", "/api/admin/payments/funding", {"destinationAccountId": source["id"], "amount": 100}, admin_token)
+        if funded["status"] != "COMPLETED":
+            raise RuntimeError("Isolated transfer fixture funding failed")
+        transfer_fixture = json.dumps({"senderToken": sender_token, "recipientToken": recipient_token,
+                                       "sourceId": source["id"], "destinationId": destination["id"]})
         vite_port = port()
         proxy_env = {**os.environ, "BACKEND_PROXY_TARGET": f"http://127.0.0.1:{api_port}", "VITE_API_BASE_URL": "/api"}
         vite_log = open(Path(directory) / "vite.log", "w")
@@ -78,18 +115,29 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
                 reason = "Vite dependency resolution error"
             raise RuntimeError(reason) from None
         result = subprocess.run(["npm", "run", "test:integration"], cwd=frontend,
-                                env={**os.environ, "VITE_API_BASE_URL": f"http://127.0.0.1:{vite_port}/api"}, capture_output=True, text=True)
+                                env={**os.environ, "VITE_API_BASE_URL": f"http://127.0.0.1:{vite_port}/api", "SECUREPAY_TRANSFER_FIXTURE": transfer_fixture}, capture_output=True, text=True)
         if result.returncode:
-            raise RuntimeError("Real-backend auth/account test failed; detailed output withheld to avoid logging credentials")
+            raise RuntimeError("Real-backend auth/account/transfer test failed; detailed output withheld to avoid logging credentials")
         print(result.stdout)
         rows = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc",
                     "SELECT count(*) FROM users;"])
         print(f"Disposable database verified: {rows} test users; no development database accessed.")
         integrity = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc",
                          "SELECT count(*), count(*) FILTER (WHERE balance = 0 AND currency = 'EUR' AND status = 'ACTIVE'), (SELECT count(*) FROM ledger_accounts WHERE bank_account_id IS NOT NULL) FROM bank_accounts;"])
-        if integrity != "3|3|3":
+        if integrity != "5|3|5":
             raise RuntimeError("Disposable account/ledger consistency verification failed")
-        print("Database verified: 3 zero-balance EUR ACTIVE accounts, each with a customer ledger account.")
+        print("Database verified: 5 EUR ACTIVE accounts with customer ledger accounts; 3 remain at zero.")
+        def verify_sql(sql, expected):
+            actual = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc", sql])
+            if actual != expected:
+                raise RuntimeError("Isolated financial integrity verification failed")
+        verify_sql("SELECT balance FROM bank_accounts WHERE id = '" + str(uuid.UUID(source["id"])) + "';", "87.66")
+        verify_sql("SELECT balance FROM bank_accounts WHERE id = '" + str(uuid.UUID(destination["id"])) + "';", "12.34")
+        verify_sql("SELECT count(*) FILTER (WHERE status='COMPLETED'), count(*) FILTER (WHERE status='REJECTED'), count(*) FILTER (WHERE status='PENDING') FROM payments;", "2|1|0")
+        verify_sql("SELECT (SELECT count(*) FROM ledger_journals), (SELECT count(*) FROM ledger_entries), (SELECT count(*) FROM outbox_events);", "2|4|3")
+        verify_sql("SELECT count(*) FROM (SELECT journal_id FROM ledger_entries GROUP BY journal_id HAVING count(*) <> 2 OR sum(CASE WHEN side='DEBIT' THEN amount ELSE -amount END) <> 0) bad;", "0")
+        verify_sql("SELECT count(*) FROM bank_accounts b WHERE b.balance <> (SELECT coalesce(sum(CASE WHEN e.side='CREDIT' THEN e.amount ELSE -e.amount END),0) FROM ledger_accounts a JOIN ledger_entries e ON e.ledger_account_id=a.id WHERE a.bank_account_id=b.id);", "0")
+        print("Transfers verified: balances 87.66 / 12.34; 2 balanced journals, 4 entries, 3 outbox events; no reconciliation mismatches.")
     finally:
         for process in reversed(processes):
             if process.poll() is not None:
