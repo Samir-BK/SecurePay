@@ -1,19 +1,57 @@
 import { lazy } from 'react'
-import { useRoutes } from 'react-router-dom'
+import { Navigate, useRoutes } from 'react-router-dom'
 import type { RouteObject } from 'react-router-dom'
-import { AppLayout } from '@/layouts/AppLayout'
-const InitializationPage = lazy(() =>
-  import('@/pages/InitializationPage').then((module) => ({ default: module.InitializationPage })),
+
+const CustomerLayout = lazy(() =>
+  import('@/layouts/CustomerLayout').then((m) => ({ default: m.CustomerLayout })),
 )
+const AdminLayout = lazy(() =>
+  import('@/layouts/AdminLayout').then((m) => ({ default: m.AdminLayout })),
+)
+const AuthLayout = lazy(() =>
+  import('@/layouts/AuthLayout').then((m) => ({ default: m.AuthLayout })),
+)
+const WorkspacePage = lazy(() =>
+  import('@/pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
+)
+const AuthPage = lazy(() => import('@/pages/AuthPage').then((m) => ({ default: m.AuthPage })))
 const NotFoundPage = lazy(() =>
-  import('@/pages/NotFoundPage').then((module) => ({ default: module.NotFoundPage })),
+  import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
 )
 
+// Public UI previews only. Authentication and role guards belong to a future milestone.
 const routes: RouteObject[] = [
+  { path: '/login', element: <Navigate to="/auth/login" replace /> },
+  { path: '/register', element: <Navigate to="/auth/register" replace /> },
   {
-    element: <AppLayout />,
+    path: '/auth',
+    element: <AuthLayout />,
     children: [
-      { index: true, element: <InitializationPage /> },
+      { index: true, element: <Navigate to="/auth/login" replace /> },
+      { path: 'login', element: <AuthPage mode="login" /> },
+      { path: 'register', element: <AuthPage mode="register" /> },
+      { path: '*', element: <NotFoundPage home="/auth/login" /> },
+    ],
+  },
+  {
+    path: '/admin',
+    element: <AdminLayout />,
+    children: [
+      { index: true, element: <Navigate to="/admin/dashboard" replace /> },
+      { path: 'dashboard', element: <WorkspacePage page="adminDashboard" /> },
+      { path: 'funding', element: <WorkspacePage page="funding" /> },
+      { path: '*', element: <NotFoundPage home="/admin/dashboard" /> },
+    ],
+  },
+  {
+    path: '/',
+    element: <CustomerLayout />,
+    children: [
+      { index: true, element: <Navigate to="/dashboard" replace /> },
+      { path: 'dashboard', element: <WorkspacePage page="dashboard" /> },
+      { path: 'accounts', element: <WorkspacePage page="accounts" /> },
+      { path: 'transfers', element: <WorkspacePage page="transfers" /> },
+      { path: 'payments', element: <WorkspacePage page="payments" /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
