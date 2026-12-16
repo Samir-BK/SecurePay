@@ -3,21 +3,6 @@ import { PageHeader } from '@/components/PageHeader'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
 const pages = {
-  dashboard: {
-    title: 'Dashboard',
-    description: 'A clear view of your accounts and activity.',
-    emptyTitle: 'Your overview will appear here',
-    emptyDescription: 'Balances and recent activity will be available in a future update.',
-    admin: false,
-  },
-  accounts: {
-    title: 'Accounts',
-    description: 'Your accounts, together in one place.',
-    emptyTitle: 'Account management is coming soon',
-    emptyDescription:
-      'Account creation and account details will be available here in a future update.',
-    admin: false,
-  },
   transfers: {
     title: 'Transfers',
     description: 'Move between accounts with confidence.',
