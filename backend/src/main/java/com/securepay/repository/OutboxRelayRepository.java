@@ -40,7 +40,7 @@ public class OutboxRelayRepository {
                     SELECT s.payment_id FROM payment_event_streams s
                     JOIN LATERAL (
                         SELECT delivery_state,next_attempt_at,created_at FROM outbox_events
-                        WHERE payment_id=s.payment_id AND published_at IS NULL
+                        WHERE payment_id=s.payment_id AND delivery_state<>'PUBLISHED'
                         ORDER BY event_sequence LIMIT 1
                     ) head ON true
                     WHERE (s.relay_claim_until IS NULL OR s.relay_claim_until<=clock_timestamp())
@@ -59,7 +59,7 @@ public class OutboxRelayRepository {
                 return Optional.of(jdbc.queryForObject("""
                         UPDATE outbox_events SET delivery_state='CLAIMED',claim_token=?,
                             attempts=attempts+1,last_attempt_at=clock_timestamp()
-                        WHERE id=(SELECT id FROM outbox_events WHERE payment_id=? AND published_at IS NULL
+                        WHERE id=(SELECT id FROM outbox_events WHERE payment_id=? AND delivery_state<>'PUBLISHED'
                             ORDER BY event_sequence LIMIT 1)
                         RETURNING id,payment_id,transport_topic,transport_bytes,transport_sha256,attempts,created_at
                         """, (rs, row) -> new ClaimedOutboxEvent(rs.getObject("id",UUID.class), payment, token,
@@ -137,10 +137,11 @@ public class OutboxRelayRepository {
             if (owned.isEmpty()) return false;
             int changed = jdbc.update("""
                     UPDATE outbox_events SET delivery_state=?,claim_token=NULL,
-                        published_at=CASE WHEN ?='PUBLISHED' THEN clock_timestamp() ELSE NULL END,
+                        published_at=CASE WHEN ?='PUBLISHED' THEN coalesce(published_at,clock_timestamp()) ELSE published_at END,
+                        last_delivery_at=CASE WHEN ?='PUBLISHED' THEN clock_timestamp() ELSE last_delivery_at END,
                         next_attempt_at=clock_timestamp()+(? * interval '1 millisecond'),last_error_code=?
                     WHERE id=? AND claim_token=? AND delivery_state='CLAIMED'
-                    """,state,state,delay.toMillis(),code,event.id(),event.token());
+                    """,state,state,state,delay.toMillis(),code,event.id(),event.token());
             if (changed!=1) return false;
             if (state.equals("QUARANTINED")) {
                 jdbc.update("""
