@@ -1,5 +1,10 @@
 # Event pipeline operations — Milestone 6.6
 
+**Current Phase 6 checkpoint:** Phase 6 is complete; see the [completion report](phase-6-completion.md) and
+[6.7 financial review](../backend/docs/event-driven-financial-integrity-review.md) for
+verified end-to-end evidence. The 510-test result is reused for documentation-only 6.8;
+no suite was rerun. Admission remains disabled and there is no real risk service.
+
 The existing fenced outbox relay, transactional consumer inbox and bounded deferred worker
 remain the only retry infrastructure. This milestone adds observability and audited repair;
 it does **not** enable asynchronous admission, install an assessor, approve a policy, change
