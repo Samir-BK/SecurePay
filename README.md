@@ -1,7 +1,8 @@
 # SecurePay
 
 SecurePay is an educational, simulated financial platform. **Phase 4 backend payment
-processing and the Phase 5 customer/administrator frontend are implemented.** It does not process real funds or connect to a real bank.
+processing, the Phase 5 customer/administrator frontend and Phase 6 event-driven backend
+pipeline are complete within their documented scope.** It does not process real funds or connect to a real bank.
 
 ## Implemented backend
 
@@ -23,15 +24,23 @@ features unsupported by that backend are not fabricated.
 flowchart LR
     Browser[React + TypeScript + Material UI] -->|HTTP /api| Proxy[Vite proxy in development]
     Proxy --> API[Spring Boot + JWT + services + JPA]
-    API --> DB[PostgreSQL 17: Flyway + ledger + transactional outbox]
+    API --> DB[PostgreSQL 17: Flyway + ledger + outbox/inbox]
+    DB --> Relay[Opt-in fenced outbox relay]
+    Relay -->|request / terminal / diagnostic| Kafka[Kafka: requests / results / terminal facts]
+    Kafka -->|fraud results only| Consumer[Opt-in validated result consumer]
+    Consumer --> DB
+    Kafka -. requests .-> Risk[Phase 7 assessor: future]
+    Risk -. results .-> Kafka
 ```
 
 TanStack Query manages owner-scoped reads; Axios attaches an in-memory JWT. Zod validates
 contracts, and lossless JSON plus bigint cents preserve monetary precision. Client role
 guards guide navigation; backend authentication, eligibility and ownership checks remain
-the security boundary. Outbox rows are stored atomically with payment outcomes. Milestone 6.3 adds an opt-in
-terminal-event Kafka publisher with durable retry/lease tracking. Transfers and funding
-still execute synchronously; fraud requests and asynchronous posting remain disabled.
+the security boundary. Phase 6 implements typed request/terminal publication, validated
+fraud-result consumption, transactional inbox/deduplication, durable recovery, metrics and
+audited redrive. Default transfers and funding remain synchronous; asynchronous admission
+is disabled and no real scorer is installed. See the [Phase 6 completion report](docs/phase-6-completion.md)
+for implemented guarantees and the separate Phase 7/live-cutover boundary.
 
 ```text
 backend/             Java package-by-layer implementation, migrations, tests and API docs
@@ -139,10 +148,13 @@ docker compose up -d --wait kafka
 ```
 
 Set `SECUREPAY_KAFKA_ENABLED=true` in the backend environment and restart Spring to
-explicitly provision the six proposed topics. The default is `false`, so ordinary
+explicitly provision the six configured topics. The default is `false`, so ordinary
 backend startup and financial tests do not contact Kafka. Enabling infrastructure
-**does not enable asynchronous payments or consume fraud results**. Terminal publication
-requires the separate `OUTBOX_PUBLISHER_ENABLED=true` opt-in flag.
+**does not enable asynchronous payments or consume fraud results**. Typed request/terminal/
+diagnostic publication requires the separate `OUTBOX_PUBLISHER_ENABLED=true` flag;
+result consumption requires `FRAUD_CONSUMER_ENABLED=true`. These do not authorize admission.
+Keep `TRANSFER_ASYNC_ENABLED=false`; a real scorer and separately approved DB cutover are
+still required. The Phase 6 report lists all defaults; no production enablement is implied.
 Kafka unavailability is nonfatal to backend startup; inspect logs and verify topics.
 
 See [Kafka setup, settings and isolated tests](docs/kafka-local-setup.md) and
@@ -172,21 +184,22 @@ Admission remains disabled until separate model/security/operating readiness is 
 All protected routes use `Authorization: Bearer <access-token>`. Actor identity comes
 only from the validated JWT, with current database eligibility checks.
 
-| Method     | Route                             | Access                                        |
-| ---------- | --------------------------------- | --------------------------------------------- |
-| POST       | `/api/auth/register`              | Public registration                           |
-| POST       | `/api/auth/login`                 | Public login                                  |
-| GET        | `/api/users/me`                   | Authenticated user                            |
-| POST / GET | `/api/accounts`                   | Active CUSTOMER; create/list owned accounts   |
-| GET        | `/api/accounts/{id}`              | Owned account                                 |
-| POST       | `/api/payments/transfers`         | Active CUSTOMER owning source account         |
-| GET        | `/api/payments/{id}`              | CUSTOMER owning source or destination account |
-| GET        | `/api/payments`                   | Paginated, ownership-scoped payments          |
-| GET        | `/api/accounts/{id}/transactions` | Paginated, owned ledger history               |
-| POST       | `/api/admin/payments/funding`     | Active ADMIN; simulated funding               |
-| GET        | `/api/admin/payments/{id}`        | Active ADMIN; payment inspection              |
-| GET        | `/api/admin/status`               | ADMIN access check                            |
-| GET        | `/actuator/health`                | Public health status                          |
+| Method     | Route                                                                                                        | Access                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| POST       | `/api/auth/register`                                                                                         | Public registration                                             |
+| POST       | `/api/auth/login`                                                                                            | Public login                                                    |
+| GET        | `/api/users/me`                                                                                              | Authenticated user                                              |
+| POST / GET | `/api/accounts`                                                                                              | Active CUSTOMER; create/list owned accounts                     |
+| GET        | `/api/accounts/{id}`                                                                                         | Owned account                                                   |
+| POST       | `/api/payments/transfers`                                                                                    | Active CUSTOMER owning source account                           |
+| GET        | `/api/payments/{id}`                                                                                         | CUSTOMER owning source or destination account                   |
+| GET        | `/api/payments`                                                                                              | Paginated, ownership-scoped payments                            |
+| GET        | `/api/accounts/{id}/transactions`                                                                            | Paginated, owned ledger history                                 |
+| POST       | `/api/admin/payments/funding`                                                                                | Active ADMIN; simulated funding                                 |
+| GET        | `/api/admin/payments/{id}`                                                                                   | Active ADMIN; payment inspection                                |
+| GET        | `/api/admin/status`                                                                                          | ADMIN access check                                              |
+| GET        | `/actuator/health`                                                                                           | Public health status only                                       |
+| GET        | `/actuator/health/**`, `/actuator/info`, `/actuator/metrics`, `/actuator/metrics/**`, `/actuator/prometheus` | Current active ADMIN; all other management paths/methods denied |
 
 Financial POSTs require exactly one nonblank `Idempotency-Key` of at most 128 Java
 string characters. Keys are scoped by actor and payment type. Matching requests reuse
@@ -206,8 +219,10 @@ Flyway owns schema creation; Hibernate validates mappings. Existing migrations a
 preserved: V1 creates users, V2 creates bank_accounts, and V3 adds payments,
 ledger_accounts, ledger_journals, ledger_entries, and outbox_events. V4 adds durable outbox transport, sequencing, leases and sanitized
 quarantine metadata. V5 adds fraud-policy/workflow/assessment persistence, explicit DB
-cutover control and fraud gates; default synchronous behavior is preserved. Earlier
-migrations and all financial constraints remain unchanged. V3 safely
+cutover control and fraud gates. V6 adds inbox, immutable decision bindings and bounded
+retry tasks; V7 adds immutable repair audit and protected replay metadata. Default
+synchronous behavior and earlier financial constraints are preserved. Applied V1–V7
+must not be edited; future schema changes require forward migrations. V3 safely
 backfills zero-balance accounts and refuses nonzero legacy balances; those require a
 separate, explicit opening-accounting migration. New account creation provisions its customer ledger atomically.
 
@@ -239,20 +254,28 @@ Infrastructure rollback leaves a recoverable intent. REST posting failures retur
 safe 503 with payment Location/replay metadata; retry the identical request with the
 same key. If a commit acknowledgement was lost, GET the payment to determine its actual
 state. Acceptance failures before commit return 503 without a resource Location.
-Outbox events were persisted without publication in Phase 4. The optional Milestone 6.3
-relay publishes terminal outcomes only, after commit, using original IDs/bytes. It never
-executes payments or creates fraud requests; delivery is at least once.
+Phase 6's opt-in relay publishes persisted request/terminal/diagnostic records after
+commit using original IDs/bytes and per-payment sequences; delivery is at least once.
+Only async acceptance creates assessment requests. The validated result consumer atomically
+commits inbox/decision/posting/outcome before acknowledging Kafka; its background core joins
+the caller transaction. Gated transfers cannot post before valid LOW_RISK assessment and
+fresh checks. The existing bounded retry worker can recover durably deferred posting work.
+Other PENDING intents, holds and review are not automatically approved or reset.
 
 ## Verification
 
 Requirements: Java 21 and a running Docker-compatible engine. PostgreSQL 17
-Testcontainers and the Maven wrapper provide isolated test infrastructure.
+and Kafka 4.4.0 Testcontainers plus the Maven wrapper provide isolated test infrastructure.
+The commands below are reproducible instructions; 6.8 references verified 6.7 results and
+runs documentation checks only.
 
 ```sh
 cd backend
 ./mvnw test
 # Real TCP HTTP smoke only, with disposable PostgreSQL:
 ./mvnw -Dtest=FinancialHttpSmokeTest test
+# Real HTTP + Kafka + disposable async cutover + synthetic test-only results:
+./mvnw -Dtest=EventDrivenPaymentHttpIntegrationTest test
 ```
 
 Phase 4/5 baseline verification on 2026-12-17: **298 tests passed; 0 failures, 0 errors,
@@ -299,6 +322,13 @@ identity, concurrency, rollback and fraud-gate preservation. V1–V6 remain unch
 V7 applies successfully in isolated PostgreSQL tests. Admission stays off. See the
 [operating guide and limits](docs/event-pipeline-operations.md).
 
+Milestone 6.7 final verification on 2026-12-18: `./mvnw clean test` passed **510 tests**,
+zero failures/errors/skips. Fifteen real HTTP/PostgreSQL/Kafka journeys passed all 225
+independent reconciliation checks, including outages, rollback, audited replay, concurrency,
+expiry and late insufficient funds. These verified results are reused for documentation-only
+6.8; no suite was rerun. See the [financial integrity review](backend/docs/event-driven-financial-integrity-review.md)
+and [Phase 6 completion report](docs/phase-6-completion.md).
+
 ### Frontend and browser verification
 
 ```sh
@@ -331,6 +361,8 @@ for final counts, performance/accessibility evidence, branch review and limitati
 
 ## Documentation and technical debt
 
+- [Phase 6 completion and Phase 7 boundary](docs/phase-6-completion.md)
+- [Event-driven financial integrity review](backend/docs/event-driven-financial-integrity-review.md)
 - [Fraud-result consumer, inbox and recovery](docs/fraud-result-consumer.md)
 - [Async transfer foundation and cutover boundary](docs/asynchronous-transfer-foundation.md)
 - [Transactional outbox publisher](docs/outbox-publisher.md)
@@ -342,7 +374,9 @@ for final counts, performance/accessibility evidence, branch review and limitati
 - [Payment API contract](backend/docs/payment-api.md)
 - [Financial integrity and HTTP review](backend/docs/financial-integrity-review.md)
 
-PENDING recovery requires the original eligible actor; there is no recovery worker.
+Default synchronous PENDING recovery uses the original eligible actor. Async DEFERRED
+posting has a bounded background worker; generic PENDING recovery, reassessment and
+review release are not implemented.
 REQUIRES_NEW commits independently of caller transactions and needs careful lock/pool
 composition. Application-specific lock timeouts, rate limits and quotas remain absent.
 Database deployment still needs restricted runtime roles separate from schema owners.
@@ -354,15 +388,13 @@ modification APIs and public admin provisioning are not implemented.
 
 ## Future phases — not implemented
 
-- **Kafka/event streaming:** infrastructure and the opt-in terminal outbox publisher are
-  implemented, together with the disabled-by-default async acceptance/fraud-gate foundation.
-  Opt-in validated result consumption, inbox deduplication and bounded deferred recovery
-  are implemented. Milestone 6.6 adds metrics, protected management endpoints and audited
-  programmatic redrive. Real scorer/live cutover, operator tooling and production alerting
-  remain future work.
-- **Fraud detection:** Python/Scikit-learn models, decision workflow and MLflow/MLOps.
+Phase 6 is complete within its documented disabled-admission scope. Phase 7 retains
+fraud dataset/features, leakage prevention, model training/evaluation and thresholds,
+MLflow/MLOps, Python inference and durable risk-service Kafka integration. No real model,
+scorer or live asynchronous cutover exists. Phase 8 adds authorized review; Phases 9–10
+cover hardening and deployment. Operator tooling, secure replicated Kafka and production
+alerting remain future work.
 
-The remaining event processing and fraud capabilities are roadmap items, not completed functionality. The implemented frontend
-is no longer a future phase. In-memory sessions/recovery payloads, manual assistive-technology
-checks and production deployment/security hardening remain documented technical debt.
-SecurePay does not provide real external settlement or production financial-service certification.
+In-memory sessions/recovery payloads, manual assistive-technology checks and production
+security remain documented technical debt. SecurePay does not provide external settlement
+or production financial-service certification.
