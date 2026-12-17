@@ -1,5 +1,10 @@
 # Transactional outbox publisher — Milestone 6.3
 
+**Current Phase 6 checkpoint:** Phase 6 is complete. The current relay publishes typed request, terminal and sanitized
+diagnostic records; V7 supports audited exact-byte replay while retaining first acknowledgements.
+The terminal-only 6.3 descriptions below are historical. See [completion](phase-6-completion.md)
+and [operations](event-pipeline-operations.md) for current behavior; admission stays disabled.
+
 **Current checkpoint:** [Milestone 6.4](asynchronous-transfer-foundation.md) extends the relay
 to typed assessment requests and matching request diagnostics. Live cutover remains disabled.
 [Milestone 6.5](fraud-result-consumer.md) adds Kafka-origin sanitized result diagnostics
