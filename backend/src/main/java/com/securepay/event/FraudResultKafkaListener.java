@@ -12,7 +12,12 @@ public final class FraudResultKafkaListener {
             containerFactory="fraudResultKafkaListenerContainerFactory",
             autoStartup="${securepay.fraud.consumer.listener-auto-startup:true}")
     public void receive(ConsumerRecord<String,byte[]> record,Acknowledgment acknowledgment) {
-        results.handle(record); // Returns only after a committed effect, receipt+job, or sanitized quarantine.
-        acknowledgment.acknowledge();
+        try {
+            results.handle(record); // Returns only after a committed effect, receipt+job, or sanitized quarantine.
+            acknowledgment.acknowledge();
+        } catch(RuntimeException unavailable) {
+            // Container logs must not repeat raw records, SQL values or exception messages/causes.
+            throw new IllegalStateException("Fraud delivery is unacknowledged; durable redelivery is required");
+        }
     }
 }
