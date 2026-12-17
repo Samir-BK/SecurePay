@@ -133,3 +133,12 @@ replays return 200/current state without posting. Approval, eligibility and fund
 rechecked before gated posting; funding stays synchronous. No consumer/scorer or live
 cutover is enabled. See [async foundation](../../docs/asynchronous-transfer-foundation.md).
 Verification on 2026-12-17: 386 passing backend tests, zero failures/errors/skips.
+
+## Milestone 6.5 checkpoint
+
+The opt-in fraud-result consumer now validates/correlates decisions, durably deduplicates
+with its inbox and joins ledger posting in the same transaction before acknowledging
+Kafka. High risk remains public PENDING/internal REVIEW_REQUIRED; no review-release API
+is added. Funding and all HTTP contracts remain unchanged; admission and the consumer
+flag default off, with no model or live cutover. See [consumer guide](../../docs/fraud-result-consumer.md).
+Final validation on 2026-12-17: 451 passing backend tests, zero failures/errors/skips.
