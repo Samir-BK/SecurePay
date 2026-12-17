@@ -147,6 +147,10 @@ public class LedgerPostingService {
     private record PostingLocks(List<UUID> accountIds,Map<UUID,UUID> ownerIds,Map<UUID,User> users) {}
 
     private PostingLocks lockUsers(Payment payment,UUID actorId,PaymentType type) {
+        return lockUsers(payment,actorId,type,null);
+    }
+
+    private PostingLocks lockUsers(Payment payment,UUID actorId,PaymentType type,UUID operatorId) {
         UUID destinationId = payment.getDestinationAccount().getId();
         UUID sourceId = type == PaymentType.TRANSFER ? payment.getSourceAccount().getId() : null;
         List<UUID> accountIds = (sourceId == null ? List.of(destinationId) : List.of(sourceId, destinationId))
@@ -160,6 +164,7 @@ public class LedgerPostingService {
         Map<UUID, User> lockedUsers = new HashMap<>();
         var userIds = new java.util.ArrayList<>(ownerIds.values());
         userIds.add(actorId);
+        if(operatorId!=null) userIds.add(operatorId);
         userIds.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id ->
                 lockedUsers.put(id, users.findByIdForPaymentPosting(id)
                         .orElseThrow(() -> new AccessDeniedException("Payment user is unavailable"))));
@@ -186,10 +191,22 @@ public class LedgerPostingService {
     /** Internal background entry: identity comes from the payment, never Kafka actor fields or a fabricated JWT. */
     @Transactional(propagation=Propagation.MANDATORY)
     public AssessedTransfer lockAssessedTransfer(UUID paymentId) {
+        return lockAssessedTransfer(paymentId,null);
+    }
+
+    /** Operational actor participates in the same globally ordered shared user-lock set. */
+    @Transactional(propagation=Propagation.MANDATORY)
+    public AssessedTransfer lockAssessedTransferForRedrive(UUID paymentId,UUID operatorId) {
+        FundingAuthorization.requirePrincipal(operatorId);
+        return lockAssessedTransfer(paymentId,operatorId);
+    }
+
+    private AssessedTransfer lockAssessedTransfer(UUID paymentId,UUID operatorId) {
         Payment payment=payments.findByIdForUpdate(paymentId).orElseThrow(PaymentNotFoundException::new);
         if (payment.getType()!=PaymentType.TRANSFER) throw new PaymentNotFoundException();
         UUID actorId=payment.getInitiatedBy().getId();
-        var locks=lockUsers(payment,actorId,PaymentType.TRANSFER);
+        var locks=lockUsers(payment,actorId,PaymentType.TRANSFER,operatorId);
+        if(operatorId!=null) FundingAuthorization.requireEligibleAdmin(locks.users().get(operatorId));
         lockAccounts(locks);
         User actor=locks.users().get(actorId);
         boolean eligible=actor.getRole()==Role.CUSTOMER && actor.getStatus()==UserStatus.ACTIVE
