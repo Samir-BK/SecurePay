@@ -20,22 +20,22 @@ public class TransferService {
     private final LedgerPostingService posting;
 
     public TransferService(UserRepository users, BankAccountRepository accounts,
-            PaymentRepository payments, LedgerPostingService posting, PlatformTransactionManager transactions) {
-        acceptance = new PaymentAcceptance(users, accounts, payments, transactions);
+            PaymentRepository payments, LedgerPostingService posting, PlatformTransactionManager transactions, TransferWorkflowService workflows) {
+        acceptance = new PaymentAcceptance(users, accounts, payments, transactions, workflows);
         this.posting = posting;
     }
 
     public PaymentResponse transfer(UUID actorId, UUID sourceAccountId, UUID destinationAccountId,
             BigDecimal amount, String idempotencyKey) {
         var accepted = accept(actorId, sourceAccountId, destinationAccountId, amount, idempotencyKey);
-        return posting.postTransfer(actorId, accepted.id());
+        return accepted.asynchronous() ? accepted.response() : posting.postTransfer(actorId, accepted.id());
     }
 
     public PaymentSubmission submitTransfer(UUID actorId, UUID sourceAccountId, UUID destinationAccountId,
             BigDecimal amount, String idempotencyKey) {
         var accepted = accept(actorId, sourceAccountId, destinationAccountId, amount, idempotencyKey);
         try {
-            return new PaymentSubmission(posting.postTransfer(actorId, accepted.id()), accepted.created());
+            return new PaymentSubmission(accepted.asynchronous() ? accepted.response() : posting.postTransfer(actorId, accepted.id()), accepted.created());
         } catch (DataAccessException | TransactionException | IllegalStateException ex) {
             throw new PaymentProcessingException(accepted.id(), accepted.created(), ex);
         }

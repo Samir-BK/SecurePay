@@ -33,6 +33,9 @@ public abstract class AbstractIntegrationTest {
         // Financial tests never provision/connect to a developer's Kafka broker.
         registry.add("securepay.kafka.enabled", () -> false);
         registry.add("spring.kafka.admin.auto-create", () -> false);
+        registry.add("securepay.outbox.publisher.enabled", () -> false);
+        registry.add("securepay.fraud.consumer.enabled",() -> false);
+        registry.add("securepay.transfers.async-enabled", () -> false);
         registry.add("securepay.jwt.secret", () -> JWT_SECRET);
         registry.add("securepay.jwt.expiration-seconds", () -> 900);
         registry.add("securepay.jwt.issuer", () -> "securepay");

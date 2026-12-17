@@ -34,6 +34,7 @@ import com.securepay.service.*;
 class TransferIntegrationTest extends AbstractIntegrationTest {
     @Autowired private TransferService transfers;
     @Autowired private SimulatedFundingService funding;
+    @Autowired private com.securepay.service.TransferWorkflowService workflows;
     @Autowired private LedgerPostingService posting;
     @Autowired private AccountService accountService;
     @Autowired private UserRepository users;
@@ -221,8 +222,8 @@ class TransferIntegrationTest extends AbstractIntegrationTest {
         OutboxEventRepository broken = mock(OutboxEventRepository.class);
         when(broken.saveAndFlush(any())).thenThrow(new DataAccessResourceFailureException("injected outbox failure"));
         LedgerPostingService failing = new LedgerPostingService(users, accounts, payments, ledgerAccounts,
-                journals, entries, broken, transactions);
-        return new TransferService(users, accounts, payments, failing, transactions);
+                journals, entries, broken, transactions, workflows);
+        return new TransferService(users, accounts, payments, failing, transactions, workflows);
     }
 
     @Test

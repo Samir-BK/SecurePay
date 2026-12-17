@@ -28,6 +28,7 @@ import com.securepay.mapper.PaymentMapper;
 import com.securepay.repository.*;
 
 class TransferServiceTest {
+    private final TransferWorkflowService workflows=mock(TransferWorkflowService.class);
     private final UserRepository users = mock(UserRepository.class);
     private final BankAccountRepository accounts = mock(BankAccountRepository.class);
     private final PaymentRepository payments = mock(PaymentRepository.class);
@@ -64,7 +65,7 @@ class TransferServiceTest {
         when(transactions.getTransaction(any())).thenAnswer(call -> mock(TransactionStatus.class));
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 actorId.toString(), "unused", List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))));
-        service = new TransferService(users, accounts, payments, posting, transactions);
+        service = new TransferService(users, accounts, payments, posting, transactions, workflows);
     }
 
     @AfterEach
