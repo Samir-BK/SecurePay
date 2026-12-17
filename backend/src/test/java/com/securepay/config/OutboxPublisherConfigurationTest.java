@@ -14,6 +14,7 @@ class OutboxPublisherConfigurationTest {
     private ApplicationContextRunner runner() {
         return KafkaConfigurationTest.runner().withUserConfiguration(OutboxPublisherConfig.class)
                 .withBean(OutboxRelayRepository.class,() -> mock(OutboxRelayRepository.class))
+                .withBean(com.securepay.service.PipelineTelemetry.class,() -> mock(com.securepay.service.PipelineTelemetry.class))
                 .withPropertyValues("spring.kafka.admin.auto-create=false",
                         "securepay.outbox.publisher.initial-delay=1h");
     }
