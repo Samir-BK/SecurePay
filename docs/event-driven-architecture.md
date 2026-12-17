@@ -1,24 +1,18 @@
-# Milestone 6.1 — Event-driven payments architecture
+# Event-driven payments architecture — Phase 6
 
-**Status: proposed for approval; design only.** Prepared on 2026-12-17 on
-`feature/event-driven-payments`, against the Phase 5 implementation at `410eceb`.
-No Kafka configuration, dependency, migration, Java/Python/frontend runtime change or
-fraud model is implemented by this document. It proposes contracts and required changes
-for later approved milestones; it does not activate asynchronous transfers.
+**Status: implemented Phase 6 backend reference; finalized 2026-12-18.** The original
+6.1 design was prepared against `410eceb` on 2026-12-17. Milestones 6.1–6.8 are complete;
+see the [completion report](phase-6-completion.md), [operations](event-pipeline-operations.md)
+and [6.7 integrity evidence](../backend/docs/event-driven-financial-integrity-review.md).
 
-**Implementation checkpoint:** Milestone 6.3 adds the [terminal-event outbox relay](outbox-publisher.md),
-V4 sequencing/transport/claim metadata and durable sanitized quarantine. [Milestone 6.4](asynchronous-transfer-foundation.md) adds V5 policy/workflow/assessment persistence,
-atomic request acceptance and fraud gates behind explicit DB/application controls. Default
-execution remains synchronous. [Milestone 6.5](fraud-result-consumer.md) now implements the
-opt-in validated result consumer, V6 inbox/bindings/retry persistence and joining ledger
-core; flags remain off and no scorer or live cutover is activated.
-Milestone 6.2 implements the local Kafka,
-client settings and opt-in topic foundation described in [Kafka setup](kafka-local-setup.md).
-The user authorized that milestone against this design. Its broker is pinned at 4.4.0,
-matching Boot-managed clients. The remaining model, reassessment, review and operating changes and transfer
-cutover below remain future approval gates; the design itself makes no runtime changes.
+The relay, request acceptance, workflow/assessment DB gates, result consumer/inbox,
+joining posting, durable retry work, metrics and audited redrive are implemented. The
+application defaults and initial DB mode remain synchronous/off. No real Python scorer,
+policy/verdict seed or live cutover is supplied. Risk-owned Python jobs/results, automatic
+reassessment, authorized review release and deployment qualification below are explicitly
+future boundaries, not completed backend features. Completing Phase 6 does not authorize them.
 
-## 1. Decisions for approval
+## 1. Recorded architecture decisions
 
 1. Three business topics, keyed by payment UUID, with strict versioned JSON contracts
    and separate sanitized dead-letter topics. No financial request goes directly from
@@ -39,18 +33,19 @@ cutover below remain future approval gates; the design itself makes no runtime c
    Phase 6 infrastructure can be implemented disabled, but transfer cutover waits for a
    real approved Phase 7 assessor/policy and a separately approved rollout.
 
-Approval of this proposal is not permission to implement all Phase 6 milestones at once.
-Broker/client image versions, actual model artifacts and risk thresholds are not selected
-here. Topic names, schemas and operational defaults below are concrete proposals.
+Phase 6 implementation followed these decisions; future changes and live cutover require separate approval.
+Broker/client versions are pinned below; real model artifacts and risk thresholds remain Phase 7 decisions. Topic names/contracts below are implemented; future risk-service and rollout requirements are labeled separately.
 
 ## 2. Current implementation and preserved guarantees
 
 [PaymentAcceptance](../backend/src/main/java/com/securepay/service/PaymentAcceptance.java)
-commits a PENDING payment in REQUIRES_NEW without an outbox request event.
+commits a PENDING payment in REQUIRES_NEW. Default synchronous mode emits no request;
+async mode atomically adds workflow, assessment snapshot and request outbox.
 [TransferService](../backend/src/main/java/com/securepay/service/TransferService.java) then
 calls [LedgerPostingService](../backend/src/main/java/com/securepay/service/LedgerPostingService.java)
-synchronously. The latter requires an authenticated principal and opens another
-REQUIRES_NEW transaction. It locks payment → users in PostgreSQL UUID order → accounts
+synchronously only in default mode; gated async acceptance/replay returns the current DTO
+without posting. Authenticated API wrappers use REQUIRES_NEW; the result consumer uses a
+MANDATORY joining core in its own inbox transaction. It locks payment → users in PostgreSQL UUID order → accounts
 in UUID order, rechecks business conditions and posts or durably rejects.
 
 [V3](../backend/src/main/resources/db/migration/V3__create_payment_ledger.sql) enforces
@@ -61,13 +56,14 @@ value of 99,999,999,999,999,999.99. Transfer entries debit the source liability 
 the destination liability. Funding debits SIMULATED_CLEARING_EUR and credits a customer
 liability. Preserve all of these rules.
 
-Existing outbox rows contain PaymentCompleted.v1 or PaymentRejected.v1, have immutable
-content, and are unique by `(payment_id, aggregate_version)`. They are never published
-today. `published_at` and `attempts` exist, but there is no lease, retry scheduling,
-consumer inbox or Kafka dependency. API idempotency is `(initiated_by, type, key)` and its
-canonical fingerprint must remain unchanged.
+Outbox records contain typed PaymentRequested.v1 or terminal facts, with frozen bytes,
+independent `(payment_id,event_sequence)` uniqueness and one terminal event per payment.
+The opt-in relay uses renewable leases, bounded attempts per turn, acknowledgement and
+retry/quarantine metadata; the opt-in result consumer has a stable durable inbox and
+first-result binding. V7 supports audited replay without losing the first acknowledgement.
+HTTP idempotency remains `(initiated_by,type,key)` plus its canonical fingerprint.
 
-## 3. Target flow and trust boundaries
+## 3. Implemented backend flow and future risk-service boundary
 
 ```mermaid
 sequenceDiagram
@@ -76,8 +72,8 @@ sequenceDiagram
     participant DB as SecurePay PostgreSQL
     participant Relay as Outbox relay
     participant K as Kafka
-    participant Risk as Python risk service
-    participant RiskDB as Risk-owned store
+    participant Risk as Phase 7 Python service (future)
+    participant RiskDB as Phase 7 risk-owned store (future)
     participant Worker as Backend result consumer
     UI->>API: Transfer + original Idempotency-Key
     API->>DB: One TX: PENDING + workflow + request outbox
@@ -120,22 +116,21 @@ no cancellation API is added. Current account/user ineligibility must still bloc
 
 ## 4. Topics, keys and groups
 
-| Topic                                | Producer                                         | Consumer/group                                                         | Key                                                                | Proposed retention     |
-| ------------------------------------ | ------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------- |
-| `securepay.payment-requests.v1`      | Backend outbox relay                             | Python `securepay-risk-requests-v1`                                    | Canonical lowercase payment UUID                                   | 7 days, delete policy  |
-| `securepay.fraud-assessments.v1`     | Risk-service result outbox relay                 | Backend `securepay-fraud-results-v1`                                   | Same payment UUID                                                  | 7 days, delete policy  |
-| `securepay.payment-events.v1`        | Backend outbox relay                             | Future independent audit/notification groups; never a posting consumer | Same payment UUID                                                  | 30 days, delete policy |
-| `securepay.payment-requests.v1.dlq`  | Authorized request-side diagnostics publishers   | Restricted operations tooling                                          | Original payment UUID when safely known, otherwise quarantine UUID | 14 days                |
-| `securepay.fraud-assessments.v1.dlq` | Authorized result-side diagnostics publishers    | Restricted operations tooling                                          | Same rule                                                          | 14 days                |
-| `securepay.payment-events.v1.dlq`    | Authorized terminal-event diagnostics publishers | Restricted operations tooling                                          | Same rule                                                          | 14 days                |
+| Topic                                | Producer                                         | Consumer/group                                                         | Key                                                                | Configured local retention |
+| ------------------------------------ | ------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------- |
+| `securepay.payment-requests.v1`      | Backend outbox relay                             | Future Python `securepay-risk-requests-v1`                             | Canonical lowercase payment UUID                                   | 7 days, delete policy      |
+| `securepay.fraud-assessments.v1`     | Future risk relay; test-only fixtures today      | Backend `securepay-fraud-results-v1`                                   | Same payment UUID                                                  | 7 days, delete policy      |
+| `securepay.payment-events.v1`        | Backend outbox relay                             | Future independent audit/notification groups; never a posting consumer | Same payment UUID                                                  | 30 days, delete policy     |
+| `securepay.payment-requests.v1.dlq`  | Authorized request-side diagnostics publishers   | Restricted operations tooling                                          | Original payment UUID when safely known, otherwise quarantine UUID | 14 days                    |
+| `securepay.fraud-assessments.v1.dlq` | Authorized result-side diagnostics publishers    | Restricted operations tooling                                          | Same rule                                                          | 14 days                    |
+| `securepay.payment-events.v1.dlq`    | Authorized terminal-event diagnostics publishers | Restricted operations tooling                                          | Same rule                                                          | 14 days                    |
 
-Propose three partitions per business topic initially, and matching DLQ partition counts.
-Choose/pin KRaft broker images and Boot-managed Spring Kafka/client versions after the
-6.2 compatibility check; no `latest` tag. Local single-broker RF=1/min.insync.replicas=1
+Local configuration uses three partitions per business topic and matching DLQ counts,
+pinned Kafka 4.4.0 KRaft, Boot-managed Spring Kafka 4.2.0 and Kafka clients 4.4.0; no `latest` tag. Local single-broker RF=1/min.insync.replicas=1
 is disposable-only and tolerates no broker-disk loss. A resilient deployment target uses
 RF=3/min.insync.replicas=2 with `acks=all`; availability/capacity must be verified before
 claiming that deployment exists. Disable automatic topic creation; provision/configure
-explicitly. Retention values are operational proposals, not legal retention advice.
+explicitly. Configured local retention is not legal retention advice.
 
 Partition by payment, not account: it groups one saga without forcing all activity on a
 busy customer account into one partition. PostgreSQL account locks protect concurrent
@@ -209,18 +204,18 @@ unbounded fields. Kafka max record/batch settings must accommodate this explicit
 
 Topic: requests; producer: backend; aggregate: PAYMENT. Requests are for TRANSFER only.
 
-| Payload field                             | Type / rule                                                                                |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `paymentType`                             | Constant `TRANSFER`                                                                        |
-| `sourceAccountId`, `destinationAccountId` | UUID; distinct; equal persisted payment IDs                                                |
-| `amount`, `currency`                      | money string; constant `EUR`; equal persisted payment                                      |
-| `requestFingerprint`                      | sha256 hex of the existing canonical request_hash; do not change HTTP fingerprint format   |
-| `acceptedPaymentVersion`                  | Nonnegative integer snapshot at this assessment request                                    |
-| `assessmentId`                            | New UUID per logical assessment generation, not per delivery retry                         |
-| `assessmentGeneration`                    | Positive 32-bit integer, increments only on authorized reassessment                        |
-| `policyVersion`, `expectedModelVersion`   | versionName, resolved from an approved catalog before enabling acceptance                  |
-| `expectedModelDigest`                     | sha256 of the approved immutable model artifact                                            |
-| `assessmentDeadline`                      | UTC date-time, persisted backend deadline, initially proposed request creation + 5 minutes |
+| Payload field                             | Type / rule                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `paymentType`                             | Constant `TRANSFER`                                                                                    |
+| `sourceAccountId`, `destinationAccountId` | UUID; distinct; equal persisted payment IDs                                                            |
+| `amount`, `currency`                      | money string; constant `EUR`; equal persisted payment                                                  |
+| `requestFingerprint`                      | sha256 hex of the existing canonical request_hash; do not change HTTP fingerprint format               |
+| `acceptedPaymentVersion`                  | Nonnegative integer snapshot at this assessment request                                                |
+| `assessmentId`                            | New UUID per logical assessment generation, not per delivery retry                                     |
+| `assessmentGeneration`                    | Positive 32-bit integer, increments only on authorized reassessment                                    |
+| `policyVersion`, `expectedModelVersion`   | versionName, resolved from an approved catalog before enabling acceptance                              |
+| `expectedModelDigest`                     | sha256 of the approved immutable model artifact                                                        |
+| `assessmentDeadline`                      | UTC date-time, persisted backend deadline, default request creation + 5 minutes; bounded configuration |
 
 Initial request causationId is null; reassessment references the previous causal request
 or result event. Duplicated publication retains eventId, sequence, deadline, assessmentId
@@ -291,8 +286,8 @@ Example successful result (synthetic IDs/digests; **not** an approved model/poli
 ### 5.3 PaymentCompleted.v1 / PaymentRejected.v1
 
 Topic: payment-events; producer: backend; aggregate: PAYMENT. These preserve the current
-terminal type names and existing payload fields. Kafka has no current deployed consumers;
-wrapping the existing immutable payload is a new transport contract, not an API DTO change.
+terminal type names and existing payload fields. V4 wraps the existing immutable payload without an API DTO change. The backend financial
+consumer reads fraud-assessment results, never these terminal facts.
 
 | Payload field          | Type / rule                                                                    |
 | ---------------------- | ------------------------------------------------------------------------------ |
@@ -336,7 +331,7 @@ Keep `payments.status` and PaymentResponse unchanged. Use separate internal work
 | Internal transfer stage | Public state | Effect                                                                                            |
 | ----------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
 | AWAITING_ASSESSMENT     | PENDING      | Request/job durable; zero postings                                                                |
-| ASSESSMENT_RETRY_WAIT   | PENDING      | Bounded new-generation scheduling; zero postings                                                  |
+| ASSESSMENT_RETRY_WAIT   | PENDING      | Reserved schema stage; generation scheduler is future work; zero postings                         |
 | REVIEW_REQUIRED         | PENDING      | Successful high-risk assessment; awaits future authorized review                                  |
 | TECHNICAL_HOLD          | PENDING      | Deadline, malformed result, policy/model failure or exhausted retry budget; no automatic approval |
 | ELIGIBILITY_HOLD        | PENDING      | Original actor no longer eligible / source ownership inconsistent; no privileged bypass           |
@@ -359,7 +354,7 @@ No fairness/FIFO promise is added. Review/reassessment cannot alter the accepted
 accounts or fingerprint. No automatic fraud-based terminal rejection is introduced by
 6.1: high risk remains review-required, and technical errors remain recoverable holds.
 
-| Existing REST behavior                    | Proposed post-cutover behavior                                                                                                                     |
+| Existing REST behavior                    | Implemented async behavior after approved cutover                                                                                                  |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | New transfer may complete synchronously   | Same URL/body/key, **201 PENDING** after payment + request-outbox commit; no new 202 contract                                                      |
 | Matching replay executes recovery posting | **200** with current DTO; preserves eligibility/ownership/hash checks; does not bypass gate, create another assessment or call synchronous posting |
@@ -375,46 +370,54 @@ already understand PENDING; document the timing change explicitly before cutover
 current recovery UI can check GET and replay the same POST, but a replay now only returns
 status. Keep recovery markers and uncertainty guidance; do not auto-clear them from a
 similar history row. No WebSocket, new public progress DTO, cancellation or admin-review
-endpoint is added by this proposal.
+endpoint is added in Phase 6.
 
-Broker unavailability does not roll back a healthy acceptance/outbox transaction. Apply
-transfer-specific admission limits before acceptance if backlog/disk budgets are unsafe:
+Broker unavailability does not roll back a healthy acceptance/outbox transaction.
+Transfer-specific backlog/disk admission controls remain future deployment work. Such controls
+must reject before acceptance if budgets are unsafe:
 return a safe 503 without a new resource, never accept and drop a request. Funding does
 not depend on broker acknowledgements and should not inherit transfer-backlog admission
 limits, although shared database/storage exhaustion can still affect all services.
 
-## 7. Required forward database changes (proposal, not executable migrations)
+## 7. Implemented forward database changes
 
-Preserve V1/V2/V3, all existing ledger/balance constraints, payment identity immutability,
-terminal immutability and idempotency key/fingerprint rules. Suggested next migrations
-are V4/V5 after checking actual repository state at implementation time.
+V1–V3 and their financial invariants are preserved. V4 implements stream/transport/relay
+and diagnostics, V5 workflows/assessments/catalog/cutover/gates, V6 inbox/bindings/retries,
+and V7 immutable repair audit/replay metadata. The SQL migrations are authoritative for
+exact types/checks/indexes; all V1–V7 are immutable. The relation summary below includes
+reserved workflow fields/stages for future reassessment, not an installed scheduler.
 
-| New/extended relation      | Required columns, constraints and indexes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fraud_policies`           | policy_version VARCHAR(64) PK, immutable model_version VARCHAR(64), model_digest BYTEA length 32, low_risk_threshold NUMERIC with explicit scale<=6 and 0..1 checks, approved_at nullable, enabled BOOLEAN default false, revoked_at nullable and audit timestamps. Require approved non-revoked policy for requests/posting; no seeded default-allow policy. Version content is immutable; revocation metadata is separately guarded. Assessment snapshots reference this policy. No public policy-management API is proposed.                                                                                                                                                                                                                                                                                                                                                                         |
-| `transfer_workflows`       | payment_id UUID PK/FK RESTRICT, current_assessment_id UUID, generation INTEGER >0, stage VARCHAR checked to table above, policy_version/model_version/digest snapshot, accepted_payment_version BIGINT >=0, assessment_deadline TIMESTAMPTZ, retry_count INTEGER >=0, next_attempt_at TIMESTAMPTZ nullable, last_error_code VARCHAR(64) nullable, applied_assessment_id UUID nullable FK, created_at/updated_at, version BIGINT for optimistic locking. Partial index on pending due-work stages/next_attempt_at; FK/trigger ties workflow to TRANSFER only.                                                                                                                                                                                                                                                                                                                                            |
-| `transfer_assessments`     | id UUID PK; payment_id UUID FK RESTRICT; generation INTEGER >0; request_event_id UUID UNIQUE FK to backend outbox; request_hash BYTEA length 32; policy/model/digest snapshot; deadline TIMESTAMPTZ; result_event_id UUID nullable UNIQUE; outcome checked LOW_RISK/REVIEW_REQUIRED/ERROR when present; risk_score NUMERIC with explicit scale<=6 and 0..1 checks, nullable for ERROR; safe reason/error codes; received_at/consumed_at nullable; immutable final result/content hash BYTEA(32). UNIQUE(payment_id,generation), UNIQUE(id,payment_id); composite FKs ensure current/applied assessment belongs to the same payment.                                                                                                                                                                                                                                                                     |
-| `payment_event_streams`    | payment_id UUID PK/FK; last_sequence BIGINT >=0; relay_claim_token UUID nullable, relay_claim_until TIMESTAMPTZ nullable. Short row locking serializes sequence allocation and per-payment relay claims; lease fields paired by CHECK. All payment types, including funding, use this allocator.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `outbox_events` extensions | Preserve current ID/payment_id/aggregate_version/event_type/payload/created_at; add event_sequence BIGINT >0, schema_version INTEGER=1 initially, immutable full transport_envelope JSONB and transport_bytes BYTEA (at most 64 KiB), transport_sha256 BYTEA(32), assessment_id UUID nullable (same-payment FK; required for a request), delivery_state checked READY/CLAIMED/PUBLISHED/QUARANTINED, next_attempt_at, last_error_code and claim-token association. Keep attempts monotonic and published_at as first confirmed acknowledgement. Partial due-work index and UNIQUE(payment_id,event_sequence). Add a partial UNIQUE(assessment_id) for request events and a partial UNIQUE(payment_id) for terminal event types. Metadata FKs may be deferred to permit atomic workflow/assessment/request insertion; the assessment and outbox must cross-reference the same payment and request event. |
-| `consumer_inbox`           | consumer_name VARCHAR(100), event_id UUID composite PK; body_hash BYTEA(32), payment_id UUID nullable FK, source topic/partition/offset, outcome APPLIED/RECORDED/DEFERRED/QUARANTINED/IGNORED, received_at/processed_at. Stable logical consumer name, shared across instances; not an instance ID. Conflicting bytes for a reused ID are quarantined. No committed IN_PROGRESS receipt without durable leased work.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `consumer_retry_tasks`     | id UUID PK; consumer/event composite FK to inbox, immutable validated envelope/hash, due_at, attempts, stage READY/RUNNING/HELD/DONE, lease_token/lease_until, safe error code and timestamps. UNIQUE(consumer_name,event_id), partial due-work index, lease consistency checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `message_quarantine`       | UUID PK; source coordinates or original outbox ID, nullable safe event/payment IDs, body hash, allowlisted reason, observed_at, resolution/redrive audit metadata and diagnostic publication lease/attempt fields. Unique source identity for malformed no-ID records. Its own diagnostic outbox avoids weakening outbox_events.payment_id NOT NULL/FK for business events. No raw unvalidated body or secrets.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| New/extended relation      | Columns, constraints and indexes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fraud_policies`           | policy_version VARCHAR(64) PK, immutable model_version VARCHAR(64), model_digest BYTEA length 32, low_risk_threshold NUMERIC with explicit scale<=6 and 0..1 checks, approved_at nullable, enabled BOOLEAN default false, revoked_at nullable and audit timestamps. Require approved non-revoked policy for requests/posting; no seeded default-allow policy. Version content is immutable; revocation metadata is separately guarded. Assessment snapshots reference this policy. No public policy-management API is proposed.                                                                                                                                                                                                                                                                                                                                                                                             |
+| `transfer_workflows`       | payment_id UUID PK/FK RESTRICT, current_assessment_id UUID, generation INTEGER >0, stage VARCHAR checked to table above, policy_version/model_version/digest snapshot, accepted_payment_version BIGINT >=0, assessment_deadline TIMESTAMPTZ, retry_count INTEGER >=0, next_attempt_at TIMESTAMPTZ nullable, last_error_code VARCHAR(64) nullable, applied_assessment_id UUID nullable FK, created_at/updated_at, version BIGINT for optimistic locking. Partial index on pending due-work stages/next_attempt_at; FK/trigger ties workflow to TRANSFER only.                                                                                                                                                                                                                                                                                                                                                                |
+| `transfer_assessments`     | id UUID PK; payment_id UUID FK RESTRICT; generation INTEGER >0; request_event_id UUID UNIQUE FK to backend outbox; request_hash BYTEA length 32; policy/model/digest snapshot; deadline TIMESTAMPTZ; result_event_id UUID nullable UNIQUE; outcome checked LOW_RISK/REVIEW_REQUIRED/ERROR when present; risk_score NUMERIC with explicit scale<=6 and 0..1 checks, nullable for ERROR; safe reason/error codes; received_at/consumed_at nullable; immutable final result/content hash BYTEA(32). UNIQUE(payment_id,generation), UNIQUE(id,payment_id); composite FKs ensure current/applied assessment belongs to the same payment.                                                                                                                                                                                                                                                                                         |
+| `payment_event_streams`    | payment_id UUID PK/FK; last_sequence BIGINT >=0; relay_claim_token UUID nullable, relay_claim_until TIMESTAMPTZ nullable. Short row locking serializes sequence allocation and per-payment relay claims; lease fields paired by CHECK. All payment types, including funding, use this allocator.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `outbox_events` extensions | Preserve current ID/payment_id/aggregate_version/event_type/payload/created_at; add event_sequence BIGINT >0, schema_version INTEGER=1 initially, immutable full transport_envelope JSONB and transport_bytes BYTEA (64 KiB application-validator limit), transport_sha256 BYTEA(32), assessment_id UUID nullable (same-payment FK; required for a request), delivery_state checked READY/CLAIMED/PUBLISHED/QUARANTINED, next_attempt_at, last_error_code and claim-token association. Keep attempts monotonic and published_at as first confirmed acknowledgement. Partial due-work index and UNIQUE(payment_id,event_sequence). Add a partial UNIQUE(assessment_id) for request events and a partial UNIQUE(payment_id) for terminal event types. Metadata FKs may be deferred to permit atomic workflow/assessment/request insertion; the assessment and outbox must cross-reference the same payment and request event. |
+| `consumer_inbox`           | consumer_name VARCHAR(100), event_id UUID composite PK; body_hash BYTEA(32), payment_id UUID nullable FK, source topic/partition/offset, outcome APPLIED/RECORDED/DEFERRED/QUARANTINED/IGNORED, received_at/processed_at. Stable logical consumer name, shared across instances; not an instance ID. Conflicting bytes for a reused ID are quarantined. PROCESSING is transaction-local and forbidden at commit; DEFERRED requires durable matching work.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `consumer_retry_tasks`     | id UUID PK; consumer/event composite FK to inbox, immutable validated envelope/hash, due_at, attempts, stage READY/RUNNING/HELD/DONE, lease_token/lease_until, safe error code and timestamps. UNIQUE(consumer_name,event_id), partial due-work index, lease consistency checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `message_quarantine`       | UUID PK; source coordinates or original outbox ID, nullable safe event/payment IDs, body hash, allowlisted reason, observed_at and diagnostic publication lease/attempt fields. Repair audit lives separately; retained diagnostics are not reset. Unique source identity for malformed no-ID records. Its own diagnostic outbox avoids weakening outbox_events.payment_id NOT NULL/FK for business events. No raw unvalidated body or secrets.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+
+V6 also adds `fraud_result_bindings`: one immutable assessment → logical-consumer/event/hash
+binding, preventing a second decision from replacing the first. V7 adds
+`event_redrive_audit`: immutable actor/request/target/event/payment/hash/reason/prior-state/
+time evidence. Protected `redrive_id` links on outbox/inbox and `last_delivery_at` allow
+controlled exact-byte replay without losing `published_at` (first acknowledgement).
 
 `aggregate_version` remains a snapshot of Payment.@Version. Do **not** use it as an
 arbitrary message counter: PENDING assessments/retries do not advance that version and
-the existing terminal event uses the payment version. Replace the old unique
-`(payment_id,aggregate_version)` with stream-sequence uniqueness through a forward
-migration. One event per semantic action still needs explicit uniqueness/assessment links;
+the terminal event uses the payment version. V4 replaced the old unique
+`(payment_id,aggregate_version)` with stream-sequence uniqueness. One event per semantic action still needs explicit uniqueness/assessment links;
 removing the old unique constraint without replacements is not acceptable.
 
-Historical terminal rows receive sequence 1 in their own stream and a deterministic
-stored envelope derived from immutable row fields; do not alter original payload or
-regenerate event IDs. Initialize counters to the maximum backfilled sequence. Legacy
+V4 backfills existing rows in created_at/id order per payment (normally sequence 1 for
+a single historical terminal fact), freezes their envelope and initializes each stream's
+maximum sequence without changing original IDs/payloads. Legacy
 terminal events have no assessment requirement and must not be interpreted by the risk
-service as requests. Because no publisher exists today, choose an explicit audited
-bootstrap policy: default publish retained historical terminal events before new events
-for each stream, preserving occurredAt; downstream consumers must not treat them as new
-money movements. A suppression boundary needs separate approval, never invented acks.
+service as requests. Unpublished retained rows are eligible in stream order, preserving
+occurredAt; already acknowledged history keeps its acknowledgement and requires explicit
+V7 audited replay to publish again. Downstream consumers must not treat terminal facts as
+instructions for new money movement. There is no invented acknowledgement/suppression boundary.
 
 Extend the existing immutable-outbox trigger to protect the new transport fields and
 sequence, while permitting only fenced delivery metadata updates and monotonic attempts.
@@ -454,7 +457,7 @@ time for completed payments rather than retroactively invalidating settled histo
    Publish only the lowest non-published sequence per payment. Quarantined heads block
    that stream, not unrelated payments. No payment/user/account locks are taken by relay
    transactions, and no transaction is held open during Kafka I/O.
-2. Read the stored envelope/hash and publish with paymentId key. Proposed settings:
+2. Read the stored envelope/hash and publish with paymentId key. Configured defaults:
    enable.idempotence=true, acks=all, max.in.flight.requests.per.connection=1 and bounded
    producer delivery.timeout.ms=20000 (less than lease, plus renewal/fencing margins).
    Keep Kafka retry configuration compatible with idempotence; pin/validate actual client
@@ -471,8 +474,8 @@ time for completed payments rather than retroactively invalidating settled histo
    schema/serialization is immediate quarantine with a sanitized diagnostic outbox.
 6. Explicit, audited replay of an acknowledged record retains its eventId and stored bytes;
    record a delivery/redrive audit, not a new business event or fake fresh assessment.
-   Preserve first-ack metadata. If a lone development broker loses its disk, archived
-   outbox records and reconciliation enable controlled repair; RF=1 is not resilience.
+   Preserve first-ack metadata. Retained DB outbox records support explicit repair, but
+   no automatic disk-loss restoration/archive procedure is installed or qualified; RF=1 is not resilience.
 
 A lease cannot fence a Kafka send already in flight; late duplicate ordering remains
 possible after takeover. Consumers must fence by event IDs, assessment generation and
@@ -502,7 +505,8 @@ see [PostgreSQL locking semantics](https://www.postgresql.org/docs/17/sql-select
   hold as appropriate; it never completes a payment. Terminal duplicates never reopen it.
 - Unknown, stale-generation or mismatched messages must not place an unrelated/current
   healthy workflow on hold. Quarantine the input without changing that saga; only a verified
-  current assessment failure, revoked policy or its own deadline watchdog may hold it.
+  current assessment failure, revoked policy or expiry observed during result/retry processing may hold it.
+  A standalone deadline watchdog is not installed.
 - For valid LOW_RISK, persist the immutable result, execute the shared financial core,
   update workflow and terminal outbox, and mark inbox APPLIED **in the same PostgreSQL
   transaction**. Business rejection likewise commits the rejection event and receipt
@@ -513,24 +517,21 @@ see [PostgreSQL locking semantics](https://www.postgresql.org/docs/17/sql-select
   offset commit redelivers into the inbox/terminal constraints. A SQL failure must not
   leave a committed APPLIED receipt or a financial posting outside the inbox transaction.
 
-The current `postTransfer` checks a caller SecurityContext and opens REQUIRES_NEW.
-Simply wrapping it in a consumer @Transactional would **not** atomically include the
-inbox. Extract a shared posting core that participates in the caller's transaction
-(MANDATORY or explicit transaction-template core), preserving its lock hierarchy and
-checks. Keep authenticated funding/API wrappers and their existing transaction boundaries.
-Add a narrow internal assessed-transfer entry point, not an unauthenticated public method
-that accepts actor/amount from Kafka. Every transfer entry point, including legacy Java
-service methods and HTTP replay, must hit the fraud gate after cutover. Do not fabricate
-a customer JWT/SecurityContext for a background worker.
+Authenticated `postTransfer` retains caller authorization and REQUIRES_NEW semantics.
+The implemented `postAssessedTransfer`/locking entry points join the consumer transaction
+with MANDATORY propagation. Inbox, decision and financial effects share that transaction;
+there is no nested independent posting commit. Every gated transfer entry point, including
+legacy Java wrappers/recovery, consults the DB fraud gate. Background actors/amounts come
+from the locked payment, never Kafka claims or a fabricated customer SecurityContext.
 
 Kafka and PostgreSQL are not made atomic by synchronizing two transaction managers;
 commit-failure windows still require recovery. This design deliberately uses database
 inbox/outbox rather than claiming distributed exactly-once behavior; see
 [Spring Kafka transaction synchronization](https://docs.spring.io/spring-kafka/reference/kafka/transactions.html).
 
-### Risk-service requests and semantic deduplication
+### Phase 7 risk-service requirements — not implemented
 
-Python's stable logical consumer inbox creates one durable job per assessmentId/generation
+The future Python service must use a stable logical consumer inbox that creates one durable job per assessmentId/generation
 and input fingerprint before acknowledging the request. A job worker performs real
 assessment and atomically stores one final immutable result plus a result-outbox row in
 the risk-owned database. Unique assessmentId prevents duplicate requests at different
@@ -561,54 +562,58 @@ implemented by this proposal.
 
 ## 10. Retry policy and failure matrix
 
-Proposed defaults are bounded operational choices for approval, not current configuration.
-Use database leases/fencing for delayed work rather than a family of Kafka retry topics
-in the first iteration; this avoids additional cross-topic ordering and redrive semantics.
+Backend retry handling below is implemented through existing DB leases/fencing, not a
+family of Kafka retry topics. Python inference retries, reassessment generation scheduling,
+external alerting and backlog admission controls remain future work; they must not be
+inferred from reserved schema fields. See the operating guide for exact running defaults.
 
-| Condition                                                                 | Handling                                                                                                                                                  | Financial effect                                                     |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Broker down / outbox ack unknown                                          | Durable relay retry, jitter/circuit breaker, backlog admission limits and alerting; stable ID/body                                                        | None until a valid assessment is consumed; funding stays synchronous |
-| Inference unavailable                                                     | Job retry up to deadline; final ERROR when evaluation cannot complete                                                                                     | PENDING, no approval                                                 |
-| Assessment deadline expired                                               | Ignore stale result, schedule up to 3 total automatic generations, then TECHNICAL_HOLD and alert                                                          | PENDING, no journal                                                  |
-| Model/policy not approved or inconsistent score                           | Quarantine/hold; never a default allow                                                                                                                    | None                                                                 |
-| High risk / successful REVIEW_REQUIRED                                    | Hold for future authorized review; assessment must remain valid or be refreshed                                                                           | None until separately approved review and all posting gates          |
-| SQL deadlock/serialization                                                | Preserve existing maximum 3 financial transaction attempts; all attempted changes roll back on failure                                                    | No partial posting                                                   |
-| Continued transient posting failure with DB available                     | Commit inbox DEFERRED plus unique durable retry task; retry after 1s, 5s, 30s, 120s, 300s, then hold/alert; revalidate deadline/eligibility every attempt | At most one eventual posting                                         |
-| Database unavailable                                                      | No offset commit and no assumed inbox save; pause affected partition with backoff, continue healthy partitions where safe                                 | No untracked approval/effect                                         |
-| Invalid JSON/schema/key/correlation or ID reuse with changed body         | Commit sanitized quarantine/diagnostic publication intent, then offset; unknown payment IDs never create payments                                         | None                                                                 |
-| Source funds exhausted, inactive referenced account, destination overflow | Existing durable business rejection after gated execution checks                                                                                          | REJECTED, no journal                                                 |
-| Actor suspended/role changed or source ownership inconsistent             | ELIGIBILITY_HOLD; later repair/reassessment requires the original eligible actor/context                                                                  | PENDING, no privilege bypass                                         |
-| Consumer crash/rebalance                                                  | DB receipt/job and fencing make redelivery safe; offsets only after durable outcome                                                                       | No duplicate posting                                                 |
-| Ledger/invariant violation                                                | Roll back, hold and page operator; no retry-to-success that bypasses constraints                                                                          | No financial repair by ad-hoc balance SQL                            |
+| Condition                                                                 | Handling                                                                                                                                                                  | Financial effect                                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Broker down / outbox ack unknown                                          | Durable relay retry, jitter/circuit breaker and metrics; stable ID/body. Backlog admission/alert server remain future work                                                | None until a valid assessment is consumed; funding stays synchronous |
+| Inference unavailable                                                     | Future Phase 7 job retry up to deadline and immutable ERROR result; backend never fabricates approval                                                                     | PENDING, no approval                                                 |
+| Assessment deadline expired                                               | Ignore stale result and TECHNICAL_HOLD; no automatic new generation. Reassessment scheduler remains future work                                                           | PENDING, no journal                                                  |
+| Model/policy not approved or inconsistent score                           | Quarantine/hold; never a default allow                                                                                                                                    | None                                                                 |
+| High risk / successful REVIEW_REQUIRED                                    | Hold for future authorized review; assessment must remain valid or be refreshed                                                                                           | None until separately approved review and all posting gates          |
+| SQL deadlock/serialization                                                | Preserve existing maximum 3 financial transaction attempts; all attempted changes roll back on failure                                                                    | No partial posting                                                   |
+| Continued transient posting failure with DB available                     | Commit inbox DEFERRED plus unique durable retry task; retry after 1s, 5s, 30s, 120s, 300s, then hold and emit safe signals; revalidate deadline/eligibility every attempt | At most one eventual posting                                         |
+| Database unavailable                                                      | No offset commit/assumed inbox save; existing listener redelivery uses 1-second backoff until durable outcome; no discard                                                 | No untracked approval/effect                                         |
+| Invalid JSON/schema/key/correlation or ID reuse with changed body         | Commit sanitized quarantine/diagnostic publication intent, then offset; unknown payment IDs never create payments                                                         | None                                                                 |
+| Source funds exhausted, inactive referenced account, destination overflow | Existing durable business rejection after gated execution checks                                                                                                          | REJECTED, no journal                                                 |
+| Actor suspended/role changed or source ownership inconsistent             | ELIGIBILITY_HOLD; later repair/reassessment requires the original eligible actor/context                                                                                  | PENDING, no privilege bypass                                         |
+| Consumer crash/rebalance                                                  | DB receipt/job and fencing make redelivery safe; offsets only after durable outcome                                                                                       | No duplicate posting                                                 |
+| Ledger/invariant violation                                                | Roll back and hold; emit safe signal for operator investigation; no bypass or installed paging system                                                                     | No financial repair by ad-hoc balance SQL                            |
 
 Each financial retry starts a fresh outer PostgreSQL transaction with the same inbox/event identity; never retry inside an aborted transaction. The three-attempt bound applies per invocation; the delayed-task budget is persisted across deliveries and cannot be reset by duplicate messages or HTTP replay.
 
 DEFERRED is not APPLIED: its retry task and validated envelope must be committed with the
-receipt so acknowledging Kafka cannot lose the job. Retry workers claim briefly, release
-metadata leases before taking financial locks, then perform the same atomic inbox/result/
-posting transition. Expired decisions need reassessment, not repeated posting attempts.
+receipt so acknowledging Kafka cannot lose the job. Retry workers claim briefly, commit
+the short claim transaction before taking financial locks, retain the fenced task lease,
+then perform the same atomic inbox/result/posting transition. Expired decisions need reassessment, not repeated posting attempts.
 Technical exhaustion does not automatically turn into a business rejection or successful
 assessment. Unknown/quarantined outcomes require operator investigation; no indefinite
 hot retry loop and no destructive automatic deletion.
 
-Monitor outbox age/backlog/leases, consumer lag, inbox conflicts, scoring latency and
-error rate, oldest pending/review/held transfer, DLQ backlog, expired approvals, retry
+Installed metrics cover outbox backlog/age, publication/consumer attempts and processing
+latency, duplicates, retries, quarantine and repair. The following are broader deployment
+monitoring requirements, not a claim that every meter/alert exists: monitor consumer lag,
+scoring latency and error rate, oldest pending/review/held transfer, DLQ backlog, expired approvals, retry
 exhaustion and financial reconciliation. Alerts must include safe IDs/codes, not token,
 raw event contents or stack traces containing sensitive input. Kafka ack is transport
 success; payment COMPLETED is financial success, independently verified by the ledger.
 
 ## 11. Application changes and controlled cutover
 
-Preserve package-by-layer. Planned changes are in controller/service/repository/entity/
-dto/mapper/config/security/exception/enums and the existing empty event layer; event
-listeners are adapters that call services, not places to implement ledger arithmetic.
+Package-by-layer is preserved. The populated event layer holds validation/transport
+adapters; listeners call services and never implement ledger arithmetic. The backend rows
+below are implemented. Python is Phase 7, richer review UI is later scope, and coordinated
+live cutover remains separately approved.
 
-| Component                         | Required approved change                                                                                                                                                                                              |
+| Component                         | Implementation / future boundary                                                                                                                                                                                      |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Dependencies/config               | Add Boot-compatible Spring Kafka and Kafka Testcontainers; explicit topic/group/serializer/security settings and startup validation; no version override without compatibility tests                                  |
 | PaymentAcceptance/TransferService | Atomically create payment, workflow, assessment request and request outbox. Async transfer POST/replay returns DTO without invoking synchronous posting. Preserve scope/hash/input/owner checks and 201/200 metadata. |
 | LedgerPostingService              | Shared joining transaction core; strict internal assessed-transfer entry point; all new transfer posting gate checks; funding wrapper remains synchronous and authorized                                              |
-| Repositories/entities             | Workflow/assessment/counter/inbox/task/quarantine entities, claims, semantic unique keys, immutable transport data and optimistic metadata versions                                                                   |
+| Repositories/entities             | Workflow/assessment/catalog entities; JDBC stream/inbox/binding/task/quarantine/redrive metadata, fenced claims, semantic uniqueness and immutable content                                                            |
 | Event layer                       | Explicit typed envelope/payload DTOs and schemas/validators; no JPA serialization or unsafe type-header deserialization                                                                                               |
 | Publisher/listeners               | Fenced outbox relay, manual-offset result listener, durable deferred-work scheduler, sanitized DLQ delivery and audited redrive                                                                                       |
 | Python service (Phase 7)          | Actual approved model/policy, Decimal input, private durable job/result store, transactional result outbox and credentials without financial database privileges                                                      |
@@ -650,7 +655,13 @@ Current payment-enum compatibility avoids a new public REVIEW state but limits p
 visibility; this is intentional. Review APIs/audit UI remain Phase 8. No Kafka or database
 writes are performed by this design milestone.
 
-## 12. Acceptance tests required before runtime activation
+## 12. Verification evidence and remaining activation qualification
+
+Milestone 6.7 verified the backend with **510 passing tests**, including 15 real HTTP/Kafka/
+PostgreSQL journeys and zero reconciliation mismatches. The list below remains the wider
+activation qualification checklist; do not infer real Python semantic deduplication,
+replicated failover, exhaustive process-kill coverage or fresh browser tests from Phase 6
+completion. See the financial integrity review for observed coverage and explicit limits.
 
 - Upgrade V3 snapshots containing completed funding/transfers, rejected and legacy pending
   records; preserve historical IDs/payloads, initialize sequences and reject bypasses by
@@ -677,7 +688,8 @@ writes are performed by this design milestone.
   or fixture assessor is usable in non-test startup configuration.
 - Use real isolated Kafka/KRaft and PostgreSQL Testcontainers plus the current disposable
   full-stack runner, never development data/processes. Re-run all existing backend/frontend/
-  HTTP/browser suites and add the new cases; counts will change when implementation exists.
+  HTTP/browser suites before an approved live cutover. Phase 6.7 verified the backend;
+  Phase 6.8 reuses its evidence and does not rerun runtime/browser suites.
 
 ## 13. Trade-offs and approval boundary
 
@@ -691,14 +703,12 @@ writes are performed by this design milestone.
 | Holds on failure/high risk                 | Fail closed without confusing infrastructure failure with fraud rejection    | Pending payments can need intervention until Phase 8/recovery tools exist       |
 | Coordinated cutover and DB gate            | Old paths cannot bypass successful assessment                                | Maintenance/drain work; rollback cannot simply restore synchronous execution    |
 
-**Approval requested:** the topic/schema contract, unchanged public status model and
-201/200 semantics, strict fraud gate/no synchronous fallback, independent event sequence,
-durable inbox/job/outbox approach (including risk-owned persistence), no-reservation and
-hold/review policy, proposed retry/deadline/retention defaults, and staged cutover. Changes
-to these decisions should revise this document before implementation. This proposal is
-ready for review; Phase 6.2–6.8 and Phase 7/8 runtime work are not authorized by drafting it.
+**Recorded boundary:** implemented backend contracts, public status/201–200 semantics,
+fraud gates, independent sequences and durable inbox/outbox/retry guarantees are preserved.
+Risk-owned persistence/real inference are Phase 7; reassessment, review release and live
+activation require separately scoped approval. Phase 6 completion does not activate them.
 
-### Design verification for 6.1
+### Historical design-only verification for 6.1
 
 Checked current migrations, payment/funding acceptance/posting/authorization, outbox entity/
 repository, REST/DTO contracts, frontend lifecycle parsing/recovery and prior test reports.
@@ -716,3 +726,10 @@ fenced relay state and preserves first acknowledgements; eligible same-byte quar
 consumer repair joins the existing consumer transaction. Applied receipts, decision
 bindings, fraud holds and retry budgets are never reset. Async admission remains disabled;
 this milestone does not authorize cutover, a scorer or a full monitoring stack.
+
+## Phase 6 finalization
+
+Milestones 6.7–6.8 complete isolated end-to-end verification and documentation. The verified
+6.7 result is 510 tests, zero failures/errors/skips; 6.8 reuses that record without rerunning
+runtime suites. See [completion report](phase-6-completion.md). Admission remains disabled
+and the real assessor stays Phase 7 scope.
