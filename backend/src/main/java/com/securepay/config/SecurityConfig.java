@@ -58,6 +58,10 @@ public class SecurityConfig {
                                 "/actuator/health"
                         ).permitAll()
 
+                        .requestMatchers(HttpMethod.GET,
+                                "/actuator/health/**", "/actuator/info", "/actuator/metrics",
+                                "/actuator/metrics/**", "/actuator/prometheus").hasRole("ADMIN")
+
                         .requestMatchers(
                                 "/api/users/me"
                         ).authenticated()
