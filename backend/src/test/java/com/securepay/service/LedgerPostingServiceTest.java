@@ -29,6 +29,7 @@ import com.securepay.enums.*;
 import com.securepay.repository.*;
 
 class LedgerPostingServiceTest {
+    private final TransferWorkflowService workflows=mock(TransferWorkflowService.class);
     private final UserRepository users = mock(UserRepository.class);
     private final BankAccountRepository accounts = mock(BankAccountRepository.class);
     private final PaymentRepository payments = mock(PaymentRepository.class);
@@ -83,7 +84,7 @@ class LedgerPostingServiceTest {
         });
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 actorId.toString(), "unused", List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
-        service = new LedgerPostingService(users, accounts, payments, ledgerAccounts, journals, entries, events, transactions);
+        service = new LedgerPostingService(users, accounts, payments, ledgerAccounts, journals, entries, events, transactions, workflows);
     }
 
     @AfterEach

@@ -230,10 +230,11 @@ class LedgerPersistenceIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void shouldRejectMutationOfOutboxContentButAllowDeliveryMetadata() {
+    void shouldRejectMutationOfOutboxContentAndUnfencedDeliveryMetadata() {
         UUID payment = postFunding();
         UUID event = jdbc.queryForObject("SELECT id FROM outbox_events WHERE payment_id=?", UUID.class, payment);
-        jdbc.update("UPDATE outbox_events SET attempts=1, published_at=CURRENT_TIMESTAMP WHERE id=?", event);
+        assertThrows(DataAccessException.class, () ->
+                jdbc.update("UPDATE outbox_events SET attempts=1, published_at=CURRENT_TIMESTAMP WHERE id=?", event));
         assertThrows(DataAccessException.class, () -> jdbc.update("UPDATE outbox_events SET payload='{}'::jsonb WHERE id=?", event));
         assertThrows(DataAccessException.class, () -> jdbc.update("UPDATE outbox_events SET attempts=-1 WHERE id=?", event));
         assertThrows(DataAccessException.class, () -> jdbc.update("UPDATE outbox_events SET aggregate_version=-1 WHERE id=?", event));

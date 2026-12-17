@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import com.securepay.dto.response.PaymentResponse;
 import com.securepay.entity.BankAccount;
@@ -52,11 +54,13 @@ public class LedgerPostingService {
     private final LedgerEntryRepository entries;
     private final OutboxEventRepository events;
     private final TransactionTemplate postingTransaction;
+    private final TransferWorkflowService workflows;
 
     public LedgerPostingService(UserRepository users, BankAccountRepository accounts,
             PaymentRepository payments, LedgerAccountRepository ledgerAccounts,
             LedgerJournalRepository journals, LedgerEntryRepository entries, OutboxEventRepository events,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, TransferWorkflowService workflows) {
+        this.workflows=workflows;
         this.users = users;
         this.accounts = accounts;
         this.payments = payments;
@@ -95,22 +99,12 @@ public class LedgerPostingService {
         if (!payment.getInitiatedBy().getId().equals(actorId) || payment.getType() != type) {
             throw new PaymentNotFoundException();
         }
-        UUID destinationId = payment.getDestinationAccount().getId();
-        UUID sourceId = type == PaymentType.TRANSFER ? payment.getSourceAccount().getId() : null;
-        List<UUID> accountIds = (sourceId == null ? List.of(destinationId) : List.of(sourceId, destinationId))
-                .stream().distinct().sorted(Comparator.comparing(UUID::toString)).toList();
-        // Scalar lookups avoid initializing stale entities before write locks are acquired.
-        Map<UUID, UUID> ownerIds = new HashMap<>();
-        for (UUID id : accountIds) {
-            ownerIds.put(id, accounts.findOwnerIdById(id)
-                    .orElseThrow(() -> new IllegalStateException("Payment account is missing")));
-        }
-        Map<UUID, User> lockedUsers = new HashMap<>();
-        var userIds = new java.util.ArrayList<>(ownerIds.values());
-        userIds.add(actorId);
-        userIds.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id ->
-                lockedUsers.put(id, users.findByIdForPaymentPosting(id)
-                        .orElseThrow(() -> new AccessDeniedException("Payment user is unavailable"))));
+        PostingLocks locks=lockUsers(payment,actorId,type);
+        var ownerIds=locks.ownerIds();
+        var lockedUsers=locks.users();
+        var accountIds=locks.accountIds();
+        UUID sourceId=type==PaymentType.TRANSFER ? payment.getSourceAccount().getId() : null;
+        UUID destinationId=payment.getDestinationAccount().getId();
         if (type == PaymentType.SIMULATED_FUNDING) FundingAuthorization.requireEligibleAdmin(lockedUsers.get(actorId));
         else {
             CustomerPaymentAuthorization.requireEligibleCustomer(lockedUsers.get(actorId));
@@ -118,15 +112,10 @@ public class LedgerPostingService {
         }
         if (payment.getStatus() != PaymentStatus.PENDING) return PaymentMapper.toResponse(payment);
 
-        Map<UUID, BankAccount> lockedAccounts = new HashMap<>();
-        for (UUID id : accountIds) {
-            BankAccount account = accounts.findByIdForUpdate(id)
-                    .orElseThrow(() -> new IllegalStateException("Payment account is missing"));
-            if (!account.getUser().getId().equals(ownerIds.get(id))) {
-                throw new IllegalStateException("Account ownership changed during posting; retry the request");
-            }
-            lockedAccounts.put(id, account);
-        }
+        Map<UUID,BankAccount> lockedAccounts=lockAccounts(locks);
+        // Every public execution/recovery path consults DB state, not the node's async flag.
+        if (type==PaymentType.TRANSFER && workflows.gated(paymentId) && !workflows.preparePosting(paymentId))
+            return PaymentMapper.toResponse(payment);
         for (UUID id : accountIds) {
             User owner = lockedUsers.get(ownerIds.get(id));
             if (owner.getRole() != Role.CUSTOMER || owner.getStatus() != UserStatus.ACTIVE) {
@@ -155,6 +144,84 @@ public class LedgerPostingService {
         return postJournal(payment, accountIds, lockedAccounts, balances, debit, credit);
     }
 
+    private record PostingLocks(List<UUID> accountIds,Map<UUID,UUID> ownerIds,Map<UUID,User> users) {}
+
+    private PostingLocks lockUsers(Payment payment,UUID actorId,PaymentType type) {
+        return lockUsers(payment,actorId,type,null);
+    }
+
+    private PostingLocks lockUsers(Payment payment,UUID actorId,PaymentType type,UUID operatorId) {
+        UUID destinationId = payment.getDestinationAccount().getId();
+        UUID sourceId = type == PaymentType.TRANSFER ? payment.getSourceAccount().getId() : null;
+        List<UUID> accountIds = (sourceId == null ? List.of(destinationId) : List.of(sourceId, destinationId))
+                .stream().distinct().sorted(Comparator.comparing(UUID::toString)).toList();
+        // Scalar lookups avoid initializing stale entities before write locks are acquired.
+        Map<UUID, UUID> ownerIds = new HashMap<>();
+        for (UUID id : accountIds) {
+            ownerIds.put(id, accounts.findOwnerIdById(id)
+                    .orElseThrow(() -> new IllegalStateException("Payment account is missing")));
+        }
+        Map<UUID, User> lockedUsers = new HashMap<>();
+        var userIds = new java.util.ArrayList<>(ownerIds.values());
+        userIds.add(actorId);
+        if(operatorId!=null) userIds.add(operatorId);
+        userIds.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id ->
+                lockedUsers.put(id, users.findByIdForPaymentPosting(id)
+                        .orElseThrow(() -> new AccessDeniedException("Payment user is unavailable"))));
+        return new PostingLocks(accountIds,ownerIds,lockedUsers);
+    }
+
+    private Map<UUID,BankAccount> lockAccounts(PostingLocks locks) {
+        var accountIds=locks.accountIds();
+        var ownerIds=locks.ownerIds();
+        Map<UUID, BankAccount> lockedAccounts = new HashMap<>();
+        for (UUID id : accountIds) {
+            BankAccount account = accounts.findByIdForUpdate(id)
+                    .orElseThrow(() -> new IllegalStateException("Payment account is missing"));
+            if (!account.getUser().getId().equals(ownerIds.get(id))) {
+                throw new IllegalStateException("Account ownership changed during posting; retry the request");
+            }
+            lockedAccounts.put(id, account);
+        }
+        return lockedAccounts;
+    }
+
+    public record AssessedTransfer(Payment payment,boolean actorEligible) {}
+
+    /** Internal background entry: identity comes from the payment, never Kafka actor fields or a fabricated JWT. */
+    @Transactional(propagation=Propagation.MANDATORY)
+    public AssessedTransfer lockAssessedTransfer(UUID paymentId) {
+        return lockAssessedTransfer(paymentId,null);
+    }
+
+    /** Operational actor participates in the same globally ordered shared user-lock set. */
+    @Transactional(propagation=Propagation.MANDATORY)
+    public AssessedTransfer lockAssessedTransferForRedrive(UUID paymentId,UUID operatorId) {
+        FundingAuthorization.requirePrincipal(operatorId);
+        return lockAssessedTransfer(paymentId,operatorId);
+    }
+
+    private AssessedTransfer lockAssessedTransfer(UUID paymentId,UUID operatorId) {
+        Payment payment=payments.findByIdForUpdate(paymentId).orElseThrow(PaymentNotFoundException::new);
+        if (payment.getType()!=PaymentType.TRANSFER) throw new PaymentNotFoundException();
+        UUID actorId=payment.getInitiatedBy().getId();
+        var locks=lockUsers(payment,actorId,PaymentType.TRANSFER,operatorId);
+        if(operatorId!=null) FundingAuthorization.requireEligibleAdmin(locks.users().get(operatorId));
+        lockAccounts(locks);
+        User actor=locks.users().get(actorId);
+        boolean eligible=actor.getRole()==Role.CUSTOMER && actor.getStatus()==UserStatus.ACTIVE
+                && actorId.equals(locks.ownerIds().get(payment.getSourceAccount().getId()));
+        return new AssessedTransfer(payment,eligible);
+    }
+
+    /** No new transaction/retry here: the inbox caller owns the whole atomic unit and its retries. */
+    @Transactional(propagation=Propagation.MANDATORY)
+    public PaymentResponse postAssessedTransfer(UUID paymentId) {
+        var context=lockAssessedTransfer(paymentId);
+        if (!context.actorEligible() || !workflows.gated(paymentId)) return PaymentMapper.toResponse(context.payment());
+        return post(context.payment().getInitiatedBy().getId(),paymentId,PaymentType.TRANSFER);
+    }
+
     private PaymentResponse postJournal(Payment payment, List<UUID> accountIds,
             Map<UUID, BankAccount> lockedAccounts, Map<UUID, BigDecimal> balances,
             LedgerAccount debit, LedgerAccount credit) {
@@ -169,6 +236,7 @@ public class LedgerPostingService {
         }
         payment.complete();
         payments.saveAndFlush(payment);
+        finishWorkflow(payment);
         saveEvent(payment, "PaymentCompleted.v1");
         return PaymentMapper.toResponse(payment);
     }
@@ -176,8 +244,14 @@ public class LedgerPostingService {
     private PaymentResponse reject(Payment payment, String reason) {
         payment.reject(reason);
         payments.saveAndFlush(payment);
+        finishWorkflow(payment);
         saveEvent(payment, "PaymentRejected.v1");
         return PaymentMapper.toResponse(payment);
+    }
+
+    private void finishWorkflow(Payment payment) {
+        if (payment.getType()==PaymentType.TRANSFER && workflows.gated(payment.getId()))
+            workflows.finish(payment.getId(),payment.getStatus().name());
     }
 
     private void saveEvent(Payment payment, String type) {

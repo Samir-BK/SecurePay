@@ -48,6 +48,7 @@ class PaymentLifecycleIntegrationTest extends AbstractIntegrationTest {
     @Autowired private AccountService accountService;
     @Autowired private SimulatedFundingService funding;
     @Autowired private TransferService transfers;
+    @Autowired private com.securepay.service.TransferWorkflowService workflows;
     @Autowired private LedgerPostingService posting;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private JdbcTemplate jdbc;
@@ -104,11 +105,11 @@ class PaymentLifecycleIntegrationTest extends AbstractIntegrationTest {
         OutboxEventRepository brokenEvents = mock(OutboxEventRepository.class);
         when(brokenEvents.saveAndFlush(any())).thenThrow(new DataAccessResourceFailureException("injected posting failure"));
         LedgerPostingService broken = new LedgerPostingService(users, accounts, payments, ledgerAccounts,
-                journals, entries, brokenEvents, transactions);
+                journals, entries, brokenEvents, transactions, workflows);
         assertThrows(DataAccessResourceFailureException.class, () -> {
             if (fund) new SimulatedFundingService(users, accounts, payments, broken, transactions)
                     .fund(actor(true), destination, BigDecimal.ONE, key);
-            else new TransferService(users, accounts, payments, broken, transactions)
+            else new TransferService(users, accounts, payments, broken, transactions, workflows)
                     .transfer(actor(false), source, destination, BigDecimal.ONE, key);
         });
     }

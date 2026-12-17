@@ -34,6 +34,7 @@ import com.securepay.service.*;
 
 class SimulatedFundingIntegrationTest extends AbstractIntegrationTest {
     @Autowired private SimulatedFundingService funding;
+    @Autowired private com.securepay.service.TransferWorkflowService workflows;
     @Autowired private LedgerPostingService posting;
     @Autowired private AccountService accountService;
     @Autowired private UserRepository users;
@@ -203,7 +204,7 @@ class SimulatedFundingIntegrationTest extends AbstractIntegrationTest {
         OutboxEventRepository brokenEvents = mock(OutboxEventRepository.class);
         when(brokenEvents.saveAndFlush(any())).thenThrow(new DataAccessResourceFailureException("injected outbox failure"));
         LedgerPostingService brokenPosting = new LedgerPostingService(users, accounts, payments, ledgerAccounts,
-                journals, entries, brokenEvents, transactions);
+                journals, entries, brokenEvents, transactions, workflows);
         SimulatedFundingService brokenFunding = new SimulatedFundingService(users, accounts, payments, brokenPosting, transactions);
         assertThrows(DataAccessResourceFailureException.class,
                 () -> brokenFunding.fund(admin.getId(), accountId, BigDecimal.ONE, "recover"));

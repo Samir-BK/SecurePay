@@ -23,6 +23,8 @@ import com.securepay.exception.IdempotencyConflictException;
 import com.securepay.repository.BankAccountRepository;
 import com.securepay.repository.PaymentRepository;
 import com.securepay.repository.UserRepository;
+import com.securepay.dto.response.PaymentResponse;
+import com.securepay.mapper.PaymentMapper;
 
 /** Shared durable intent boundary; financial posting always uses a separate transaction. */
 final class PaymentAcceptance {
@@ -30,9 +32,16 @@ final class PaymentAcceptance {
     private final BankAccountRepository accounts;
     private final PaymentRepository payments;
     private final TransactionTemplate transaction;
+    private final TransferWorkflowService workflows;
 
     PaymentAcceptance(UserRepository users, BankAccountRepository accounts,
             PaymentRepository payments, PlatformTransactionManager transactions) {
+        this(users,accounts,payments,transactions,null);
+    }
+
+    PaymentAcceptance(UserRepository users, BankAccountRepository accounts,
+            PaymentRepository payments, PlatformTransactionManager transactions, TransferWorkflowService workflows) {
+        this.workflows=workflows;
         this.users = users;
         this.accounts = accounts;
         this.payments = payments;
@@ -41,7 +50,7 @@ final class PaymentAcceptance {
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
-    record Accepted(UUID id, boolean created) {}
+    record Accepted(UUID id, boolean created, PaymentResponse response, boolean asynchronous) {}
 
     Accepted accept(UUID actorId, PaymentType type, UUID source, UUID destination,
             BigDecimal amount, String key, byte[] hash) {
@@ -67,8 +76,11 @@ final class PaymentAcceptance {
         var existing = payments.findByInitiatedByIdAndTypeAndIdempotencyKey(actorId, type, key);
         if (existing.isPresent()) {
             if (!MessageDigest.isEqual(existing.get().getRequestHash(), hash)) throw new IdempotencyConflictException();
-            return new Accepted(existing.get().getId(), false);
+            Payment payment=existing.orElseThrow();
+            boolean asynchronous=type==PaymentType.TRANSFER && workflows.gated(payment.getId());
+            return new Accepted(payment.getId(),false,PaymentMapper.toResponse(payment),asynchronous);
         }
+        boolean asynchronous=type==PaymentType.TRANSFER && workflows.requireAcceptanceMode();
         BankAccount source = null;
         BankAccount destination;
         if (type == PaymentType.TRANSFER) {
@@ -82,7 +94,9 @@ final class PaymentAcceptance {
         } else {
             destination = accounts.findById(destinationId).orElseThrow(AccountNotFoundException::new);
         }
-        return new Accepted(payments.saveAndFlush(new Payment(actor, type, source, destination, amount, key, hash)).getId(), true);
+        Payment payment=payments.saveAndFlush(new Payment(actor,type,source,destination,amount,key,hash));
+        if (asynchronous) workflows.create(payment.getId());
+        return new Accepted(payment.getId(),true,PaymentMapper.toResponse(payment),asynchronous);
     }
 
     private boolean isIdempotencyCollision(Throwable error) {
