@@ -12,7 +12,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class FraudInboxRepository {
     public static final String CONSUMER="securepay-fraud-results-v1";
     private final JdbcTemplate jdbc;
+    private com.securepay.service.PipelineTelemetry telemetry;
     public FraudInboxRepository(JdbcTemplate jdbc) { this.jdbc=jdbc; }
+    @org.springframework.beans.factory.annotation.Autowired
+    public FraudInboxRepository(JdbcTemplate jdbc,com.securepay.service.PipelineTelemetry telemetry) { this(jdbc);this.telemetry=telemetry; }
+    private void observed(com.securepay.service.PipelineTelemetry.Outcome outcome) {
+        if(telemetry!=null) telemetry.committed(com.securepay.service.PipelineTelemetry.Path.RETRY,outcome);
+    }
     public record Receipt(byte[] hash,String outcome) {}
     public record Snapshot(UUID currentAssessment,int currentGeneration,String stage,UUID assessment,UUID request,
             int generation,byte[] fingerprint,long version,String policy,String model,byte[] digest,boolean expired,
@@ -84,7 +90,7 @@ public class FraudInboxRepository {
     public void quarantine(ConsumerRecord<String,byte[]> record,byte[] hash,FraudResultEvent event,String code) {
         requireTransaction();
         // Channel is fixed; untrusted keys/headers/raw malformed bytes never enter storage or diagnostics.
-        jdbc.update("""
+        int inserted=jdbc.update("""
                 WITH diagnostic AS (SELECT gen_random_uuid() AS id,clock_timestamp() AS observed_at)
                 INSERT INTO message_quarantine(id,original_outbox_id,payment_id,body_sha256,reason_code,observed_at,original_topic,
                     source,source_partition,source_offset,original_event_id,transport_bytes)
@@ -97,8 +103,11 @@ public class FraudInboxRepository {
                 ON CONFLICT DO NOTHING
                 """,event==null ? null : event.paymentId(),hash,code,record.partition(),record.offset(),event==null ? null : event.eventId(),
                 record.partition(),Long.toString(record.offset()),event==null ? null : event.eventId(),event==null ? null : event.paymentId(),hash,code);
+        if(inserted>0 && telemetry!=null) telemetry.committed(com.securepay.service.PipelineTelemetry.Path.QUARANTINE,
+            com.securepay.service.PipelineTelemetry.Outcome.ACCEPTED);
     }
     public void defer(FraudResultEvent event,byte[] bytes,boolean held) {
+        observed(held ? com.securepay.service.PipelineTelemetry.Outcome.HELD : com.securepay.service.PipelineTelemetry.Outcome.SCHEDULED);
         jdbc.update("""
                 INSERT INTO consumer_retry_tasks(consumer_name,event_id,payment_id,transport_bytes,stage,due_at,last_error_code)
                 VALUES (?,?,?,?,?,clock_timestamp()+interval '1 second',?) ON CONFLICT(consumer_name,event_id) DO NOTHING
@@ -138,6 +147,7 @@ public class FraudInboxRepository {
         String code=permanent ? "POSTING_INVARIANT" : held ? "RETRY_EXHAUSTED" : "POSTING_UNAVAILABLE";
         jdbc.update("UPDATE consumer_retry_tasks SET stage=?,lease_token=NULL,lease_until=NULL,due_at=clock_timestamp()+(? * interval '1 second'),last_error_code=? WHERE id=? AND lease_token=? AND stage='RUNNING'",
                 held ? "HELD" : "READY",seconds,code,retry.id(),retry.token());
+        observed(held ? com.securepay.service.PipelineTelemetry.Outcome.HELD : com.securepay.service.PipelineTelemetry.Outcome.SCHEDULED);
         if (held) stage(retry.paymentId(),"TECHNICAL_HOLD",code);
     }
     private void requireTransaction() {
