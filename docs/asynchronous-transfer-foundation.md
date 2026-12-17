@@ -1,5 +1,9 @@
 # Asynchronous transfer foundation — Milestone 6.4
 
+**Current checkpoint:** [Milestone 6.5](fraud-result-consumer.md) now implements opt-in
+result consumption/inbox, joining posting and bounded deferred recovery. A real scorer
+and live cutover remain absent; the descriptions below record the original 6.4 scope.
+
 Milestone 6.4 adds persistence, atomic request acceptance and fraud-gated posting. It does
 **not** add a fraud consumer, scorer, automatic approval or a live asynchronous cutover.
 The default remains the existing synchronous transfer behavior. Administrator simulated
