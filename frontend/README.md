@@ -1,630 +1,310 @@
-# SecurePay frontend — Phase 5, Milestone 5.9
+# SecurePay frontend — Phase 5
 
-React/TypeScript/Vite application with a navy banking design system, responsive
-layouts, functional registration/login, and role-protected customer/admin workspaces.
-The customer dashboard, account listing, account details and creation dialog use real
-account APIs. A three-step money transfer workflow supports confirmed intents, payment
-results and safe idempotent recovery. Paginated payment history/details and account-level
-completed transaction history are implemented. Administrators have a real access dashboard,
-a simulated funding workflow and payment inspection. Funding creates simulated ledger money only.
-The backend, migrations and Docker configuration are unchanged.
+A React/TypeScript banking workspace backed by the actual SecurePay Spring Boot API.
+Customer accounts, balances, transfers and histories are real API/ledger data. Administrator
+funding creates **simulated money only**; SecurePay does not connect to a real bank.
 
-## Setup and commands
+[Root setup and backend architecture](../README.md) · [Phase 5 completion report](docs/phase-5-completion.md)
 
-Use Node 24.21.0 (`nvm use`, see `.nvmrc`) and npm. The package engine range also permits
-compatible Node 22.22.2+, Node 24.15+ within their majors, and Node 26+; checks here ran
-on Node 24.21.0 / npm 11.19.0. The jsdom test runtime determines the lower supported
-patch versions. `package-lock.json` records the installed dependency tree.
+## Setup
+
+Use Node **24.21.0** (`.nvmrc`) and npm; validation uses npm **11.19.0**. The package
+engine range permits compatible Node 22.22.2+, Node 24.15+ within those majors, and Node
+26+, but the pinned version is the reproducible development choice.
+
+From the repository root:
 
 ```sh
 cd frontend
+nvm use                # Optional version manager; otherwise select the pinned Node yourself.
 npm ci
-# Optional: defaults work without a local environment file.
-cp .env.example .env
 npm run dev
 ```
 
-| Command                | Purpose                                                       |
-| ---------------------- | ------------------------------------------------------------- |
-| `npm run dev`          | Loopback Vite dev server, port 5173                           |
-| `npm run lint`         | Type-aware ESLint, React Hooks/Refresh checks, zero warnings  |
-| `npm run typecheck`    | Strict TypeScript checks for app/tests and Vite config        |
-| `npm test`             | Vitest + React Testing Library, noninteractive                |
-| `npm run test:watch`   | Interactive test watch mode                                   |
-| `npm run build`        | Type check and generate production `dist/`                    |
-| `npm run preview`      | Preview `dist/` locally on port 4173; not a production server |
-| `npm run format`       | Apply Prettier                                                |
-| `npm run format:check` | Verify formatting                                             |
+The backend must be running on http://127.0.0.1:8080 for interactive API use. Follow the
+[root guide](../README.md#local-development) for PostgreSQL, backend environment and Maven
+startup. Open http://127.0.0.1:5173. Vite proxies `/api`; no frontend `.env` is required
+for these defaults. Only copy `.env.example` to `.env` on first setup when overrides are
+needed; preserve existing local files. Environment files are ignored by Git.
 
-## Environment and API configuration
+Registration creates CUSTOMER users and returns no token; sign in afterward. Administrator
+pages require an existing active ADMIN. No public admin creation, customer search or
+account lookup endpoint exists. For reproducible customer/admin use without development
+data, run the disposable full-stack suite below. `python3 scripts/auth-integration.py --review`
+keeps synthetic review fixtures running until interrupted; its test-only login details
+are defined in that script. It never uses the development database.
 
-`VITE_API_BASE_URL` defaults to `/api`. During development Vite proxies `/api` to
-`BACKEND_PROXY_TARGET`, default `http://127.0.0.1:8080`, preserving backend API paths.
-This supports same-origin browser requests without changing backend CORS or Docker.
-Authenticated customer and administrator pages fetch only their supported backend resources.
+## Technology stack
 
-An absolute HTTP(S) API base such as `https://api.example.test/api` is also supported.
-Cross-origin deployments must configure allowed origins on the backend separately.
-Production hosting must route `/api` to the backend or build with an appropriate
-absolute base URL; Vite's development proxy is not a production reverse proxy.
+Installed versions are recorded by `package-lock.json`; runtime and test dependencies
+are separated. Material UI uses Emotion, and icons are imported by individual module.
 
-Zod validates configuration at Vite dev/build startup and browser initialization.
-Blank values, unsupported protocols, protocol-relative URLs, credentials, query strings,
-and fragments are rejected. Root-relative paths and trailing-slash normalization are
-supported. Restart Vite after changing environment values. `VITE_*` values are public
-and embedded in the build: never store credentials, tokens, or secrets in them.
-`BACKEND_PROXY_TARGET` is a development server setting, not a browser environment key.
-Only `.env.example` is committed; local environment files are ignored.
+| Area                  | Installed versions                                              |
+| --------------------- | --------------------------------------------------------------- |
+| UI                    | React/React DOM 19.3.1, TypeScript 6.0.3, Vite 8.4.4            |
+| Design                | Material UI/Icons 9.6.0, Emotion React 11.14.0 / styled 11.14.1 |
+| Navigation/data       | React Router 7.18.7, Axios 1.22.0, TanStack Query 5.108.7       |
+| Forms/contracts       | React Hook Form 7.93.0, resolvers 7.0.21, Zod 4.6.7             |
+| Exact JSON            | lossless-json 4.3.4                                             |
+| Quality               | ESLint 10.17.0, typescript-eslint 8.76.0, Prettier 3.10.3       |
+| Unit/component        | Vitest 5.1.2, React Testing Library 16.3.3, jsdom 31.3.0        |
+| Browser/accessibility | Playwright 1.66.0, axe-core / @axe-core/playwright 4.14.1       |
 
-Axios uses the validated base URL and a 10-second timeout. Public registration/login
-requests use a separate client. Authenticated requests attach an in-memory bearer token;
-absolute request targets and changes to the configured base URL are rejected. Use `/api`
-with the Vite proxy locally; production should provide a same-origin `/api` reverse proxy.
-An absolute cross-origin API URL requires backend CORS configuration, which this milestone
-does not change.
+TypeScript is strict, including unchecked indexing, exact optional properties, unused
+symbols and explicit overrides. ESLint uses typed rules and React Hooks/Refresh checks.
+TypeScript 6 is intentional for the installed lint tooling compatibility; no type/peer
+safety overrides are required.
 
-## Folder structure
+## Structure and data flow
 
 ```text
 src/
-  api/          # Transport, auth/account API contracts and session interceptors
-  assets/       # Local SVG branding
-  components/   # Branding, navigation, headers, status/loading/empty/error states
-  config/       # Validated environment and QueryClient factory
-  context/      # Theme, QueryClient and Auth providers
-  hooks/        # Auth, account queries/mutations, RHF/Zod and page-title hooks
-  layouts/      # Auth, customer, admin and shared responsive workspace shell
-  pages/        # Authentication, customer/admin dashboards, accounts, transfers, histories and funding
-  routes/       # Lazy route tree and authentication/role guard
-  schemas/      # Environment/authentication/account schemas and regression tests
-  theme/        # Material UI theme and system typography
-  types/        # Strict Vite environment type declarations
-  utils/        # Safe error translation and exact monetary arithmetic
-  test/         # Testing Library cleanup and deterministic viewport helper
-  App.tsx
-  App.test.tsx
-  main.tsx
+  api/          Axios transport, session interceptors, API calls and response decoding
+  assets/       Local SVG branding; no external font/image service
+  components/   Reusable navigation, dialogs, status/error/loading and financial displays
+  config/       Environment validation, query-client factory and owner-scoped query keys
+  context/      Authentication and retained transfer/funding intent providers
+  hooks/        API queries, mutations, shared payment lifecycle, forms and page titles
+  layouts/      Authentication, customer/admin and responsive workspace shells
+  pages/        Functional auth, dashboard, account, transfer, history and funding screens
+  routes/       Lazy route tree and authentication/role guards
+  schemas/      Zod environment, input, DTO, lifecycle and pagination contracts
+  theme/        Navy banking theme, contrast, focus and component defaults
+  types/        Shared intent/UI/environment types
+  utils/        Exact monetary functions, safe error messages and presentation helpers
+  test/         Deterministic fixtures, viewport helpers and accessibility regressions
+  integration/ Real-HTTP API-module tests and injected fixture types
+  App.tsx       Screen error boundary, route announcements and Suspense fallback
+  main.tsx      React root, BrowserRouter, providers and outer rendering boundary
+e2e/            Playwright journeys, rendered accessibility, native zoom and expiry
+scripts/        Disposable stack runner and production bundle graph report
 ```
 
-Use the `@/` alias for imports from `src/`. Material UI uses Emotion and a shared theme;
-Material Icons are imported by individual module. Layouts and pages load lazily with an
-accessible loading fallback. Browser routing requires a production host SPA fallback to
-index.html. No external font or image service is needed.
+`@/` resolves to `src/`. A page calls a query hook, which calls an API module through
+the authenticated Axios client. Raw financial JSON is decoded losslessly, validated with
+Zod and converted to bigint cents before entering the in-memory query cache. Controllers,
+services, transactions, locking and database constraints remain in the backend.
 
-`useZodForm` connects React Hook Form to `zodResolver`, supports distinct typed input /
-parsed output, and defaults validation to blur/revalidation on change. It is infrastructure
-used by authentication and financial forms.
+`config/navigation.ts` supplies labels/icons/links; `AppRoutes` maps URLs to lazy
+pages, layouts and role guards. Providers sit above those pages so navigation cannot
+silently discard a confirmed financial intent. Financial providers load after first
+login and then remain mounted through logout for original-actor recovery.
 
-## Quality configuration and verification
+## Routes and API integration
 
-TypeScript uses `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
-unused-symbol checks, and related strict options. ESLint uses typed TypeScript rules
-and React Hooks/Refresh rules; eslint-config-prettier prevents conflicting style rules.
-Prettier handles formatting separately.
+| Frontend route        | Main backend interaction / behavior                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| `/auth/register`      | Public `POST /api/auth/register`; CUSTOMER registration                                                  |
+| `/auth/login`         | Public `POST /api/auth/login`, then authenticated `GET /api/users/me`                                    |
+| `/dashboard`          | `GET /api/accounts`; identity from AuthContext, exact total across all statuses, count and account cards |
+| `/accounts`           | `GET /api/accounts`; creation dialog uses bodyless `POST /api/accounts`                                  |
+| `/accounts/:id`       | Owned `GET /api/accounts/{id}` plus `GET /api/accounts/{id}/transactions`                                |
+| `/transfers`          | Details → review/confirmation → result, `POST /api/payments/transfers` and recovery GET                  |
+| `/payments`           | Paginated ownership-scoped `GET /api/payments`                                                           |
+| `/payments/:id`       | Owned `GET /api/payments/{id}`                                                                           |
+| `/admin/dashboard`    | Real `GET /api/admin/status` access check and administrator identity                                     |
+| `/admin/funding`      | Simulated EUR funding using `POST /api/admin/payments/funding`                                           |
+| `/admin/payments/:id` | `GET /api/admin/payments/{id}`; inspect a known payment UUID                                             |
 
-The current Vite template defaults to TypeScript 7 and Oxlint. This project intentionally
-uses TypeScript 6.0 because the installed typescript-eslint supports TypeScript <6.1,
-and replaces Oxlint with the requested ESLint setup. No compatibility peer overrides
-or suppressed type errors were needed.
+`/` redirects to `/dashboard`, `/admin` to `/admin/dashboard`, `/auth` to `/auth/login`.
+`/login` and `/register` redirect to canonical auth paths. Unknown routes show a contextual
+not-found page. Guards send guests to sign-in and roles to their own workspace; validated
+internal return paths preserve intended destinations without an open redirect.
 
-Vitest runs in jsdom with jest-dom matchers, explicit cleanup, and mock resets. The
-312 unit/component/accessibility tests cover exact monetary parsing/formatting, account API contracts,
-account creation/invalidation, ownership errors, responsive account pages, and authentication contracts, safe errors, login/registration,
-profile verification, guest/role guards, intended destinations, pending submission,
-logout/cache cleanup, expiration, overlapping sessions and stale response isolation,
-plus existing responsive navigation, shared states and environment validation.
-Transfer validation, exact serialization, review/confirmation, concurrent submissions,
-uncertain recovery, session isolation and cache invalidation are also covered.
-The normal suite mocks network calls. Five real HTTP tests use the frontend API
-modules against the actual backend through the Vite proxy and disposable PostgreSQL.
-Run lint, typecheck, test, build and format:check before committing. Generated dist,
-node_modules, coverage, logs and TypeScript build metadata are not committed.
+Payment history includes PENDING/COMPLETED/REJECTED lifecycle records. Account transaction
+history shows completed ledger postings only, with incoming credit/outgoing debit signs;
+amounts are not running balances. Server pagination uses page/size, defaults to 20,
+offers 10/20/50/100 rows, caps size at 100 and bounds offsets to backend integer limits.
+Ordering is createdAt then UUID descending. No unsupported server filters are invented.
+Accounts use the backend's unpaginated listing. Missing and non-owned customer IDs have
+the same safe unavailable presentation. UUIDs and 20-digit account numbers are distinct;
+recipient/funding entry requires an account UUID, and account numbers remain strings.
 
-## Design system and routes
+## Environment and production hosting
 
-The theme uses dark navy navigation, a light content canvas, teal accents, semantic
-status colors, system typography and an 8px spacing scale. Component defaults provide
-consistent buttons, cards, chips, alerts and form outlines. Interactive elements have
-visible focus styles; buttons/icon buttons have at least 44px touch targets. Reduced
-motion preferences are respected. Status chips include readable labels, not just color.
-Workspace headers display a functional profile/sign-out menu instead of Preview status.
+| Variable                   | Default                 | Scope                                                                        |
+| -------------------------- | ----------------------- | ---------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`        | `/api`                  | Public browser build configuration                                           |
+| `BACKEND_PROXY_TARGET`     | `http://127.0.0.1:8080` | Vite development-only proxy target                                           |
+| `SECUREPAY_VITE_CACHE_DIR` | `node_modules/.vite`    | Optional runner-owned temporary Vite cache; not normal browser configuration |
 
-| Route                 | Layout / placeholder                                          |
-| --------------------- | ------------------------------------------------------------- |
-| `/`                   | Redirect to `/dashboard`                                      |
-| `/dashboard`          | Customer dashboard                                            |
-| `/accounts/:id`       | Customer account details                                      |
-| `/accounts`           | Customer accounts                                             |
-| `/transfers`          | Customer transfers                                            |
-| `/payments/:id`       | Customer payment details                                      |
-| `/payments`           | Paginated customer payment lifecycle history                  |
-| `/admin`              | Redirect to `/admin/dashboard`                                |
-| `/admin/dashboard`    | Admin dashboard                                               |
-| `/admin/payments/:id` | Administrator payment details                                 |
-| `/admin/funding`      | Simulated EUR funding workflow                                |
-| `/auth`               | Redirect to `/auth/login`                                     |
-| `/auth/login`         | Sign-in form                                                  |
-| `/auth/register`      | Registration form                                             |
-| `/login`, `/register` | Aliases redirecting to canonical auth routes                  |
-| Unknown routes        | Not-found page within the matching customer/admin/auth layout |
+Zod validates the public base URL and proxy target at dev/build startup. The API base
+supports root-relative paths or absolute HTTP(S) URLs without credentials, query strings
+or fragments; blank/unsupported/protocol-relative values fail. Trailing slashes are
+normalized. Restart Vite after editing environment values. `VITE_*` values are public:
+backend DB passwords and JWT signing secrets belong only to backend/Compose settings,
+listed in the [root `.env.example`](../.env.example).
 
-Desktop workspaces have a persistent sidebar at the MUI `md` breakpoint (900px).
-Smaller screens have a temporary drawer with labeled open/close controls, Escape /
-backdrop dismissal, focus trapping and focus restoration. Choosing a navigation link
-closes the drawer. Mobile navigation state is discarded when switching to the desktop
-layout, avoiding an unexpected open drawer after a breakpoint change. Authentication
-pages use a split introduction/content layout at `lg` (1200px) and a compact layout
-below that breakpoint.
+Build with `npm run build`; generated `dist/` is ignored. A production host must serve
+static assets with a fallback to `index.html` for SPA routes and forward `/api` to the
+backend, or provide an appropriate absolute API base plus separately configured backend
+CORS. The Vite proxy is development infrastructure; no deployment/TLS solution is shipped.
+`npm run preview` previews local production assets on port 4173; it is not a production
+server. The normal dev server binds loopback port 5173 with strict port selection.
 
-All layouts expose a main landmark and skip link; pages have one level-one heading
-and update the document title. Navigation links use React Router's `aria-current`
-state. Headers, branding, navigation and loading/empty/error/status components are
-reusable. Error retry actions are supplied through callbacks; authentication errors and loading
-states support authentication/account requests. Dashboard totals and empty states
-come from successful backend responses; loading/error states never substitute zero balances.
+## Authentication, authorization and session lifecycle
 
-## Authentication lifecycle and security decisions
+- Public registration/login use a separate Axios client. Login validates the DTO, then
+  verifies `/users/me`: identity/role must agree and the user must be ACTIVE.
+- JWTs are held only in an AuthProvider ref, never localStorage, sessionStorage, cookies,
+  URLs, query data or Axios defaults. Reload or another tab requires login. Requests use
+  bearer headers, not cookies; Axios timeout is 10 seconds.
+- Authenticated interceptors bind token and session revision synchronously before dispatch.
+  Stale responses cannot populate a newer session, even with repeated token text. Absolute
+  request targets and changes to the configured client base URL are rejected.
+- The client expires at the earlier of JWT exp and expiresIn: checked each second, on
+  focus/visibility changes and before requests. Decoding exp only schedules cleanup;
+  the backend verifies the signature, claims, role and current eligibility.
+- A matching API 401 expires the session; 403 does not force logout. Logout/expiry abort
+  pending login/profile work, cancel queries and clear private query/mutation caches.
+  Interceptors are ejected on provider unmount. Overlapping login attempts use revisions.
+- Client role guards are navigation controls; the backend independently authorizes every
+  protected call. Owner identity is never accepted from a frontend-supplied user field.
+  Registration cannot choose a role. There is no refresh-token or public admin API.
+- RHF/Zod mirror backend field limits, including 100-character names, 254-character email,
+  registration passwords of 12–72 characters and at most 72 UTF-8 bytes. Passwords are
+  never trimmed. Backend validation remains authoritative; errors omit private details.
 
-- Registration sends only firstName, lastName, email and password; it creates a CUSTOMER
-  and returns a user DTO, without a token. The success state asks the user to sign in.
-- Login sends only email/password, validates the response, then calls `GET /api/users/me`.
-  The active profile and login identity/role must agree before entering a workspace.
-- RHF/Zod enforce required fields, 100-character names, 254-character email, registration
-  passwords of 12–72 characters and at most 72 UTF-8 bytes. Login permits older short
-  passwords. Passwords are never trimmed. Backend validation remains authoritative.
-- JWTs live only in a provider ref. No localStorage, sessionStorage, cookie, URL, query
-  cache or Axios default stores the token. Reloading or opening another tab requires login.
-- Expiration uses the earlier of JWT `exp` and `expiresIn`, checked each second, on focus /
-  visibility changes, and before API requests. Decoding `exp` is only a scheduling aid;
-  the backend verifies the signature and current user eligibility. API 401 expires the
-  matching session; 403 does not log the user out. There is no refresh-token endpoint.
-- Logout aborts pending login/profile requests, cancels queries and clears the query and
-  mutation caches. Session revisions reject stale responses, including identical JWTs
-  issued during successive logins in the same second. Interceptors are ejected on unmount.
-- Guests go to `/auth/login`. CUSTOMER and ADMIN workspaces require their corresponding
-  role; cross-role navigation redirects to the user's own dashboard. Login return paths
-  use a role-specific allowlist, preventing external or cross-role redirects.
-- Profile menu displays the authenticated name, email and role and supports sign-out.
-  Error messages are static/safe; backend field-error keys are allowlisted and raw server
-  messages, Axios diagnostics, passwords and tokens are never rendered or logged.
+The backend's existing default timestamp validator permits 60 seconds of clock skew;
+client cleanup deliberately remains stricter. Suspension/role changes are enforced on
+subsequent backend requests; there is no continuous profile polling or server revocation.
 
-### Isolated backend integration
+## Exact money and caches
 
-Run `python3 scripts/auth-integration.py` from frontend. Requires Docker, Java 21,
-Maven wrapper dependencies and the installed Node packages. The runner builds the
-unchanged backend, starts a new `postgres:17` container with generated credentials and
-an empty database, launches backend/Vite on loopback ports, and runs `npm run test:integration`.
-It verifies registration, duplicate-email rejection, invalid credentials, login, `/me`,
-customer/admin API isolation, invalid JWT expiration and logout through frontend API
-modules. It also verifies empty account lists, creation, retrieval, query invalidation,
-unique account numbers, zero balances and ownership isolation between two customers.
-For transfer fixtures only, it registers an administrator and two customers in the empty
-database, promotes only the fixture administrator using isolated SQL, and seeds 100 EUR
-through the existing backend funding endpoint. The administrator UI uses that same endpoint.
-The transfer test submits concurrent duplicates, verifies completed/rejected replays and
-409 conflicts, and checks sender/recipient balances of 87.66 / 12.34 EUR. SQL verification
-checks seven customer ledger accounts, four balanced journals, eight entries, six terminal
-payments/outbox events and zero account-ledger reconciliation mismatches. It also seeds
-one correctly fingerprinted PENDING payment directly into the disposable database for
-read-only history testing. The pending intent is never executed: SQL verifies it has no
-journal or outbox event. A separate funding customer has an ACTIVE and a FROZEN account.
-Funding tests credit 25.67 EUR once under concurrent duplicates, reject funding to the frozen
-account, and recover a seeded PENDING funding intent with its original key for another 0.01 EUR.
-The funded balance is 25.68 EUR and the frozen balance remains zero. Customers receive 403
-from administrator status, funding and payment detail endpoints. History checks cover four
-lifecycle records for the transfer fixtures, server pagination,
-sender/recipient visibility, credit/debit direction, and exclusion of pending/rejected
-requests from completed ledger transactions.
-The runner preserves an existing Vite server by launching a separate random-port proxy
-with `--bypass-lock`, then removes only its own container/process groups in `finally`.
-Fixture tokens are passed only to Node integration tests through a non-VITE environment
-variable and Vitest provide/inject; they are never embedded in the browser build.
-`npm run test:integration` requires this runner's fixture environment.
-Do not run the integration test directly against a development or production API.
-Credentials and server logs are kept out of test output; temporary logs are deleted.
-The script does not read repository `.env` files for the backend or reuse development data.
+Financial responses bypass native Axios JSON parsing: lossless-json retains numeric
+lexemes, Zod validates EUR/range/precision/lifecycle, and helpers produce bigint cents.
+Input accepts positive decimal amounts with at most two places and a maximum individual
+amount/balance of **99,999,999,999,999,999.99 EUR**. No monetary arithmetic uses Number,
+parseFloat or toFixed. Request amounts are serialized as exact decimal JSON literals.
+`Intl.NumberFormat` formats the bigint integer part; cents are inserted exactly. Totals
+can exceed an individual database limit without rounding. Malformed data fails safely.
+Pagination indices alone may become bounded JavaScript numbers; record totals use bigint.
 
-### Remaining limitations
+Query keys include the authenticated owner/admin ID, resource identity and pagination.
+Account/history/admin reads consume cancellation signals, have staleTime 0, and refetch
+on mount/window focus. At most one automatic retry is allowed for network/5xx Axios read
+errors; authorization and schema failures are not retried. No previous-owner placeholder
+data is shown. Mutations never automatically retry. Account creation invalidates account
+queries; transfer outcomes invalidate the owner's accounts/payment/transaction histories.
+Funding invalidates that administrator's payment cache. It cannot update a different
+customer browser's cache: the customer must refocus, remount or manually refresh. No
+balance subscription or background polling is implemented.
 
-Client route guards improve navigation; the backend remains the authorization boundary.
-No refresh tokens, cross-tab logout, server-side JWT revocation, password reset or background
-profile polling are available. An inactive user is rejected by the backend on the next
-request; idle client profile data is not continuously refreshed. In-memory sessions are
-intentionally lost on reload. The automated accessibility audit covers all main routes at
-320, 768 and 1440 CSS-pixel breakpoints; jsdom does not measure rendered reflow. Native
-Chrome sign-in was visually checked at 320 CSS pixels. Milestone 5.9 adds authenticated Chromium/Firefox/WebKit, touch-emulation and native
-Chromium zoom coverage; physical-device and assistive-technology checks remain manual. See the [Milestone 5.8 review](docs/milestone-5.8-review.md)
-for exact coverage, findings and before/after bundle measurements. The production entry
-is now approximately 489.4 kB (155.17 kB gzip as reported by Vite), without a chunk-size advisory.
-No Kafka, fraud detection or backend changes are included. Milestones 5.6, 5.7 and 5.8 are finalized as related commits on `feature/frontend`.
+## Idempotency and uncertain outcomes
 
-## Administrator dashboard and simulated funding
+Transfers and funding require a review step and one cryptographically random key per
+confirmed intent. A shared lifecycle hook freezes the original payload, prevents concurrent
+submission, verifies returned payment identity/fields and retains the original key on
+explicit retry. Server keys are scoped to actor and payment type. New payments return
+201; replay returns 200 with Idempotent-Replay metadata. **A new business rejection also
+returns 201**: the payment status/failureCode determines the financial outcome.
 
-Backend contracts were inspected first: `AdminController`, `AdminPaymentController`,
-`FundingPaymentRequest`, `FundingRequest`, `SimulatedFundingService`, `FundingAuthorization`,
-`PaymentResponse`, `PaymentApiSupport`, security configuration and payment API documentation.
+Acceptance and posting are independent backend transactions. A PENDING intent can survive
+an infrastructure failure. Completed posting atomically updates balances, balanced ledger
+entries, payment status and outbox. UI behavior follows that contract:
 
-| Frontend              | Backend API                        | Behavior                                                                                 |
-| --------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------- |
-| `/admin/dashboard`    | `GET /api/admin/status`            | Display authenticated administrator identity and the real access-check result            |
-| `/admin/funding`      | `POST /api/admin/payments/funding` | Validate customer account UUID/amount, review, confirm, then present the funding outcome |
-| `/admin/payments/:id` | `GET /api/admin/payments/{id}`     | Inspect a known payment UUID; administrators may inspect funding or transfer payments    |
+1. Known unresolved IDs support read-only status checks. Before explicit retry, fetch the
+   known payment; replay the same POST only if it remains pending. A known terminal result
+   needs no second financial POST.
+2. A lost response without an ID remains uncertain: explicit retry uses the original body
+   and key. Timeout, network loss or a similar/absent history row does not establish failure.
+3. Confirmed request/retry metadata stays in actor-scoped memory and is not persisted to
+   browser storage. Fetched payment data also uses the private query cache. Navigation
+   and original-actor re-login preserve the original intent. Another user cannot view or retry
+   them. Financial providers deliberately survive logout; private API caches do not.
+4. sessionStorage holds only `securepay.transfer.unresolved` / `securepay.funding.unresolved`
+   boolean markers. Reload loses the key/payload; the marker conservatively blocks replacement.
+   Do not clear storage, generate a new key or reload as a recovery method. Independently
+   verify the original outcome with the original eligible actor/administrator.
+5. Conflicting keys and blocked authorization/validation outcomes do not permit unsafe
+   replacement. An explicit new intent is available only after a confirmed terminal result.
+   Viewing history/details never automatically resolves a warning. Missing recovery data
+   can require support and remains technical debt; no background recovery worker exists.
 
-- The status response is exactly `status: UP` and `message: Administrator access granted`.
-  It confirms endpoint access; it does not supply platform-wide health, user/account counts,
-  transaction totals or balances. The dashboard displays no fabricated statistics. A known
-  payment ID can be entered for inspection; no unsupported customer/account/payment search
-  or listing endpoint is invented.
-- Funding is prominently labeled simulated money in details, review, result and dashboard
-  guidance. It creates test EUR ledger money, not a real deposit or external bank payment.
-  Destination UUID validation is local; account existence, active customer ownership,
-  account status and balance overflow remain backend-authoritative because no administrator
-  customer/account lookup API exists. No frontend destination balance is fabricated.
-- Amount input reuses transfer monetary rules: positive EUR, at most 17 integer digits and
-  two decimal places. Review and serialization use bigint cents; raw response JSON is parsed
-  losslessly. The request contains only destinationAccountId and numeric amount, never an
-  actor/role field. The JWT exclusively determines the administrator.
-- `usePaymentIntent` extracts the existing tested transfer idempotency/recovery engine for
-  both flows. Customer transfers and administrator funding have separate providers, contexts,
-  role checks, markers, payment keys, payload matchers and cache namespaces. This shares the
-  behavior without sharing financial intents between actors or payment types.
-- Each confirmed funding intent freezes its original payload and generates one Web Crypto
-  UUID key. Duplicate clicks and concurrent retries are guarded synchronously. POST retry
-  remains disabled. Manual retry keeps the original key/payload; a known payment is read
-  first and terminal results stop further posting. Pending, rejected, conflicting,
-  unauthorized and uncertain results use safe explicit messages.
-- Dispatch rechecks the original actor/role, including after a pending status read. Review
-  reproduced a request-interceptor race where a queued request could attach a later session's
-  token. Credentials now bind synchronously to the originating session, with rejection handlers
-  that stop dispatch; response revision checks still reject late responses. A regression fails
-  on the old behavior and passes with this fix. See [Axios synchronous interceptors](https://github.com/axios/axios/blob/v1.x/docs/pages/advanced/interceptors.md).
-- Funding GET/cache keys use `admin-payments` plus the administrator ID, separate from customer
-  payment history. Outcomes invalidate only that administrator's payment cache. Customer
-  accounts in another browser/session refresh through their normal account/history queries;
-  administrator funding does not fetch unauthorized customer endpoints or fabricate a new balance.
-- Unresolved intent metadata stays in memory across navigation and same-administrator re-login.
-  Other users cannot see or replay it. Only a boolean `securepay.funding.unresolved` marker is
-  stored in session storage, separate from the transfer marker; tokens, keys, payloads and
-  financial details are not persisted. Reloading loses recovery metadata and blocks replacement
-  funding in that tab pending independent verification. Storage/unload warnings are best effort;
-  there is no exactly-once guarantee across lost state, new tabs or separate clients.
-- Viewing an administrator payment detail never clears an unresolved funding warning. An explicit
-  original-intent status check is required. There is no automatic polling, recovery worker, new
-  key after uncertainty, or one-click reset of blocked/conflicting funding. Unknown outcomes and
-  invalid/unavailable destinations may require independent administrator verification.
-- Frontend ADMIN guards protect administrator routes, including validated payment-detail login
-  returns; backend JWT/current-user eligibility remains the security boundary. Inputs, keyboard
-  step focus, mobile layouts, loading/errors and safe payment components reuse the design system.
+Account creation has no backend idempotency key. A pending creation is guarded across
+navigation, but an uncertain response needs a read-only account refresh; exactly-once
+creation across tabs, clients or lost responses cannot be guaranteed.
 
-## Milestone 5.7 changed files
+## Design, accessibility and errors
 
-| Files                                                                                                                                                                 | Responsibility                                                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `src/api/admin.ts`, `src/schemas/funding.ts`, `src/config/admin-keys.ts`, `src/hooks/useAdmin.ts`                                                                     | Supported administrator endpoints, exact funding validation and isolated read caches           |
-| `src/api/payment-transport.ts`, `src/api/payments.ts`                                                                                                                 | Shared lossless payment/replay/Location handling for customer and administrator APIs           |
-| `src/types/payment-intent.ts`, `src/hooks/usePaymentIntent.ts`, `src/context/TransferProvider.tsx`, `src/context/transfer-context.ts`                                 | Shared actor-scoped idempotency engine while preserving the transfer contract                  |
-| `src/context/FundingProvider.tsx`, `src/context/funding-context.ts`, `src/hooks/useFunding.ts`, `src/utils/funding-errors.ts`                                         | Administrator-only funding state, recovery and safe errors                                     |
-| `src/components/AdminRequestError.tsx`, `src/components/FundingRecoveryNotice.tsx`                                                                                    | Safe administrator errors and recovery guidance                                                |
-| `src/pages/AdminDashboardPage.tsx`, `src/pages/FundingPage.tsx`, `src/pages/AdminPaymentDetailsPage.tsx`                                                              | Functional administrator access dashboard, three-step simulated funding and payment inspection |
-| `src/context/AppProviders.tsx`, `src/routes/AppRoutes.tsx`, `src/pages/AuthPage.tsx`, deleted `src/pages/WorkspacePage.tsx`                                           | Provider/route integration, safe login returns and removal of the final placeholders           |
-| `src/api/session.ts`, `src/api/session.test.ts`, `src/utils/transfer-errors.ts`                                                                                       | Original-session credential binding regression/fix and generic payment rejection copy          |
-| `src/api/admin.test.ts`, `src/context/FundingProvider.test.tsx`, `src/pages/Admin.test.tsx`, `src/test/funding.ts`, `src/App.test.tsx`, `src/pages/AuthPage.test.tsx` | Validation, roles, precision, replay, recovery, isolation, cache and UI regressions            |
-| `src/integration/funding-fixture.ts`, `src/integration/funding.integration.ts`, `vitest.integration.config.ts`, `scripts/auth-integration.py`                         | Real funding, seeded pending recovery, customer rejection and database reconciliation          |
-| `README.md`                                                                                                                                                           | Contracts, design decisions, test results and limitations                                      |
+Shared MUI navy/teal colors, system typography and an 8px spacing scale underpin all
+screens. Desktop sidebar starts at 900px; mobile/tablet navigation uses a named modal
+with keyboard containment, Escape dismissal and restored trigger focus. Auth introduction
+splits at 1200px. Cards, headers, pagination, long identifiers and amounts wrap on phones.
+Status chips include text, not color alone. Controls have touch-sized targets, visible
+two-tone focus rings, adequate input boundaries and reduced-motion defaults.
 
-## Payment and transaction history
+Layouts have skip links and named main landmarks; pages update titles and announce/focus
+new headings after navigation. Review/edit steps retain meaningful focus. Enabled buttons
+apply readable colors immediately, avoiding the disabled-color contrast fade found in
+browser tests. A screen boundary inside financial providers preserves original intents
+and offers safe recovery navigation without POST/reload. An outer rendering boundary
+handles provider failures conservatively; it cannot retain a failed provider subtree.
+Async/API failures use safe messages, loading/empty/error states and explicit retry actions.
 
-Backend contracts were inspected before implementation: `PaymentResponse`, `TransactionResponse`,
-`PageResponse`, `PaymentQueryService`, payment/transaction controllers, ledger-entry queries,
-`TransactionMapper`, and the payment API documentation. The interface preserves this distinction:
+Rendered axe checks include contrast across Chromium/Firefox/WebKit. Touch emulation and
+native Chromium zoom at 200%/400% are covered. **Screen-reader and physical-device checks
+remain manual**, as do exhaustive forced-color/hover/visual checks. This is documented
+accessibility coverage, not a WCAG certification. See the completion report for evidence.
 
-| View                                | Records shown                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `/payments`                         | Payment lifecycle requests: COMPLETED, PENDING and REJECTED, including inbound simulated funding       |
-| `/payments/:id`                     | One currently visible payment, its account UUIDs, amount, status, timestamps and safe rejection reason |
-| `/accounts/:id` transaction section | Completed customer ledger postings only; DEBIT is outgoing and CREDIT is incoming                      |
+## Verification commands
 
-- APIs are `GET /api/payments`, `GET /api/payments/{id}` and
-  `GET /api/accounts/{id}/transactions`. Actor identity remains exclusively in the JWT.
-  Customer payment visibility covers current ownership of either referenced account.
-  Missing and non-owned resources share the same unavailable handling.
-- The general payment schema supports TRANSFER and SIMULATED_FUNDING. Funding has a null
-  source account ID. Transfer submission/recovery still explicitly requires a TRANSFER
-  response matching the original accounts and exact amount. Pending/rejected payments do
-  not imply money movement; rejected responses retain null completedAt.
-- History uses the existing raw/lossless JSON parsing approach. All money stays in bigint
-  cents; transaction amounts are positive values with separate readable incoming/outgoing
-  direction and a display sign. Amounts are not running balance snapshots. Page totals are
-  bigint too; bounded page indexes/sizes are safely represented as numbers.
-- Backend pagination is zero-based, defaults to 20 rows, and permits 1–100 rows. UI options
-  are 10, 20, 50 and 100. Only page/size parameters are sent. Ordering is fixed by the backend
-  to createdAt DESC, id DESC; no unsupported status/type/account/date filters are invented.
-  Metadata and requested page/size must agree. Changing size resets to page zero. First,
-  previous and next controls respect backend offset limits. Empty out-of-range pages offer
-  navigation back rather than claiming that no payments ever existed.
-- History queries include customer ID, resource/account ID and pagination parameters.
-  No previous page/customer data is shown as a placeholder during a new request. Query
-  cancellation, bounded safe read retries, focus refresh and explicit refresh are supported.
-  Loading/error states never invent records, amounts, statuses or empty financial histories.
-- Payment cards/details expose DTO-provided UUIDs, not invented counterparty account numbers
-  or owner identities. Unknown rejection codes receive a generic safe explanation. Internal
-  credentials, idempotency keys, journal metadata and raw server diagnostics are not rendered.
-- Transfer outcomes invalidate owner-scoped account, payment and transaction queries, including
-  uncertain outcomes where a commit may already have succeeded. Transfer status checks and
-  payment details share the same owner-scoped payment detail key.
-- Transfer results link to payment details/history. Recovery notices explain how to compare
-  the exact payment ID, accounts, amount and creation time. Merely viewing a similar record,
-  opening completed details, or seeing an empty page never clears the transfer intent or its
-  reload warning marker. An explicit original-intent status check remains necessary; lost
-  intent metadata still requires independent verification rather than a replacement payment.
+Run from `frontend/` unless stated otherwise:
 
-Offset pages do not form a shared snapshot, so concurrent inserts may shift boundaries.
-Pagination state is local to the view and resets when the view is remounted. There is no
-server-side filtering, automatic pending-payment polling, background recovery or marker-clear
-shortcut. Device-local timestamps are shown with full ISO datetime values on time elements.
-Real browser/assistive-technology review remains manual; responsive behavior is tested in jsdom.
+| Command                                                                | Purpose                                                              |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `npm ci`                                                               | Install the locked dependency tree; use instead of updating versions |
+| `npm run dev`                                                          | Loopback development server and API proxy                            |
+| `npm run lint`                                                         | Typed ESLint; zero warnings                                          |
+| `npm run typecheck`                                                    | Strict app, test and tool configuration checks                       |
+| `npm test` / `npm run test:watch`                                      | Vitest/Testing Library, noninteractive/watch                         |
+| `npm run format:check` / `npm run format`                              | Verify/apply Prettier                                                |
+| `npm run build` / `npm run preview`                                    | Build / locally preview production assets                            |
+| `node scripts/bundle-report.mjs`                                       | Deduplicated JS entry/route graph sizes after build                  |
+| `python3 scripts/auth-integration.py`                                  | Real-HTTP API-module suite with disposable PostgreSQL/backend/Vite   |
+| `npm run test:fullstack`                                               | Same HTTP suite plus all Playwright projects and SQL reconciliation  |
+| `python3 scripts/auth-integration.py --e2e --project=chromium-desktop` | Focused browser run with a fresh disposable stack                    |
+| `cd ../backend && ./mvnw test`                                         | Complete backend suite, including PostgreSQL Testcontainers          |
 
-## Milestone 5.6 changed files
-
-| Files                                                                                                                                                                                                     | Responsibility                                                                                        |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `src/api/payments.ts`, `src/api/transactions.ts`, `src/schemas/payment.ts`, `src/schemas/transaction.ts`, `src/schemas/page.ts`                                                                           | General payment/funding contracts, exact transaction parsing and validated server pagination          |
-| `src/config/history-keys.ts`, `src/hooks/useHistory.ts`, `src/utils/payment-labels.ts`                                                                                                                    | Owner-scoped query keys, history hooks and readable type labels                                       |
-| `src/components/HistoryPagination.tsx`, `src/components/HistoryError.tsx`, `src/components/PaymentSummary.tsx`, `src/components/PaymentRecoveryNotice.tsx`, `src/components/AccountTransactions.tsx`      | Reusable pagination, safe errors, lifecycle display, recovery guidance and account ledger history     |
-| `src/pages/PaymentHistoryPage.tsx`, `src/pages/PaymentDetailsPage.tsx`, `src/pages/AccountDetailsPage.tsx`                                                                                                | Payment pages and embedded transaction history                                                        |
-| `src/routes/AppRoutes.tsx`, `src/pages/AuthPage.tsx`, `src/components/WorkspaceNavigation.tsx`, `src/pages/WorkspacePage.tsx`                                                                             | Protected detail routes, safe login return, active navigation and removal of the payment placeholder  |
-| `src/context/TransferProvider.tsx`, `src/pages/TransferPage.tsx`                                                                                                                                          | Shared payment detail caching, history invalidation and recovery navigation                           |
-| `src/api/history.test.ts`, `src/pages/History.test.tsx`, `src/test/history.ts`, `src/context/TransferProvider.test.tsx`, `src/App.test.tsx`, `src/pages/Accounts.test.tsx`, `src/pages/AuthPage.test.tsx` | Contract, precision, pagination, ownership, invalidation, navigation and compatibility regressions    |
-| `src/integration/transfer-fixture.ts`, `src/integration/transfers.integration.ts`, `vitest.integration.config.ts`, `scripts/auth-integration.py`                                                          | Real completed/pending/rejected history, ledger-only transaction reads and fixture consistency checks |
-| `README.md`                                                                                                                                                                                               | Feature contracts, design decisions, tests and remaining limitations                                  |
-
-## Money transfers: workflow and recovery
-
-Backend contracts were inspected before implementation: `TransferPaymentRequest`,
-`TransferRequest`, `PaymentResponse`, `PaymentController`, `PaymentApiSupport`, acceptance /
-posting services, global errors, and `backend/docs/payment-api.md`. The workflow is:
-
-1. **Details:** choose an owned ACTIVE source account, enter a distinct recipient account
-   UUID and positive EUR amount with at most 17 integer digits and two fractional digits.
-   There is no backend recipient lookup endpoint. The recipient's 20-digit account number
-   cannot be used; the UI explains that UUID existence/eligibility is checked on submission.
-   Current source balance checks are advisory; the backend remains authoritative.
-2. **Review and confirm:** show the exact source, recipient and EUR amount. Editing remains
-   possible before confirmation. Confirmation freezes a canonical payload and generates one
-   Web Crypto `crypto.randomUUID()` idempotency key (requires HTTPS or secure localhost).
-3. **Payment result:** display COMPLETED, PENDING or durable REJECTED results. Backend
-   failure codes map to safe messages, including insufficient funds and overflow. A new
-   REJECTED payment is still an accepted HTTP 201; the status in the DTO determines outcome.
-
-`POST /api/payments/transfers` sends only sourceAccountId, destinationAccountId and amount,
-with the original `Idempotency-Key`. The amount is emitted as an exact JSON numeric literal
-from bigint cents, never a JS number. Responses and `GET /api/payments/{id}` are parsed with
-lossless-json and Zod. Payment identity, type, account IDs, amount, currency, terminal-state
-fields and replay metadata must agree with the confirmed intent. REJECTED responses have
-a failure code and null completedAt, matching the backend DTO/database contract.
-
-- A single in-memory intent per customer survives route changes and logout/re-login in the
-  same application instance. Different customers cannot see or replay it. Intent metadata
-  is retained specifically for recovery; JWTs remain memory-only and logout clears private
-  query/mutation caches as before. No key/payload/token is persisted in browser storage.
-- Synchronous intent/key guards and per-key in-flight locks prevent duplicate submissions.
-  POST mutations have retry disabled. A network error or 503 never creates a new key and
-  never automatically resubmits. Account queries are invalidated after outcomes, including
-  uncertain outcomes where posting may already have committed.
-- A valid payment Location on 503 is reduced to an ID, never followed as an arbitrary URL.
-  The first known payment ID is retained. **Check payment status** performs a read-only GET.
-  **Retry original transfer** first checks a known payment; terminal results stop there,
-  PENDING permits the identical POST/key, and failed GETs stop without posting. If no ID
-  was received, explicit retry resends only the identical POST/key.
-- 409 conflicts, authorization and validation failures preserve the intent and block a
-  replacement request. They never silently generate a new key. Unknown/blocked outcomes
-  require verification rather than a potentially duplicate payment. This conservative flow
-  also means a syntactically valid but unavailable recipient may require administrator
-  verification; no server-assisted intent lookup by key or repair endpoint exists.
-- New transfer creation requires a verified terminal result and an explicit **Start a new
-  transfer** action. Pending/uncertain/blocked/conflicting intents cannot be edited or replaced.
-- Unresolved transfers register a beforeunload warning. Session storage keeps only a boolean
-  `securepay.transfer.unresolved` marker. Reloading loses the actual key/payload; the marker
-  blocks creation in that tab and tells the user to verify the previous payment with an
-  administrator. It cannot reconstruct or automatically recover a lost intent. Browser
-  storage/unload warnings are best effort; closing a tab, unavailable storage, a new tab or
-  another device cannot be protected by this client-only mechanism. No exactly-once claim
-  is made across lost client state. There is deliberately no one-click bypass of the warning.
-- No automatic payment polling or recovery worker is added. Recovery actions are explicit.
-  Layouts are responsive, inputs use decimal keyboard hints and visible errors, and review /
-  result headings receive keyboard focus when advancing steps. Real device and assistive
-  technology verification remains manual.
-
-## Milestone 5.5 changed files
-
-| Files                                                                                                                                                          | Responsibility                                                                        |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `src/api/payments.ts`, `src/schemas/payment.ts`, `src/schemas/transfer.ts`                                                                                     | Exact payment transport, DTO/lifecycle validation and transfer input rules            |
-| `src/utils/money.ts`, `src/utils/transfer-errors.ts`                                                                                                           | Canonical decimal serialization and safe result/error messages                        |
-| `src/context/transfer-context.ts`, `src/context/TransferProvider.tsx`, `src/hooks/useTransfer.ts`                                                              | Stable customer-scoped intents, keys, single-flight recovery and account invalidation |
-| `src/pages/TransferPage.tsx`                                                                                                                                   | Details, review/confirmation and result interface                                     |
-| `src/context/AppProviders.tsx`, `src/routes/AppRoutes.tsx`, `src/pages/WorkspacePage.tsx`                                                                      | Provider/route integration and removal of the transfer placeholder                    |
-| `src/test/payments.ts`, `src/schemas/transfer.test.ts`, `src/api/payments.test.ts`, `src/context/TransferProvider.test.tsx`, `src/pages/TransferPage.test.tsx` | Fixtures plus validation, monetary, API, lifecycle, concurrency and UI regressions    |
-| `src/integration/transfer-fixture.ts`, `src/integration/transfers.integration.ts`, `vitest.integration.config.ts`, `scripts/auth-integration.py`               | Isolated funded fixtures, real transfers/replays and database reconciliation          |
-| `README.md`                                                                                                                                                    | Workflow, recovery policy, tests and remaining limitations                            |
-
-## Customer accounts: contracts and design
-
-Backend contracts were inspected before implementation: `AccountResponse`, `AccountController`,
-`AccountService`, `AccountStatus`, `AccountNumberGenerator` and Flyway V2. Responses contain
-id, accountNumber, currency, balance, status, createdAt and updatedAt. Ownership comes from
-the JWT; the frontend never supplies an owner identifier.
-
-| Request                  | Behavior                                                           |
-| ------------------------ | ------------------------------------------------------------------ |
-| `GET /api/accounts`      | Fetch the authenticated customer's accounts                        |
-| `POST /api/accounts`     | No body; creates an ACTIVE EUR account with zero balance           |
-| `GET /api/accounts/{id}` | Fetch an owned account; missing/non-owned accounts both return 404 |
-
-- `/dashboard` shows the authenticated customer's name/email, account count, exact total
-  balance and account cards. The total includes ACTIVE, FROZEN and CLOSED accounts and is
-  explicitly labeled as covering all statuses; it is not an available-to-spend balance.
-- `/accounts` lists real account numbers, balances, currencies and readable status chips.
-  `/accounts/:id` displays the balance, status and timestamps. Invalid UUIDs are rejected
-  locally; missing/non-owned IDs share one safe unavailable message. The Accounts menu
-  stays active for details, and login can return to a validated account-details path.
-- Account requests use authenticated Axios with its response parser bypassed. The raw
-  response is parsed using [lossless-json](https://github.com/josdejong/lossless-json),
-  validated with Zod, and converted directly into `bigint` cents. Native JSON parsing,
-  `Number`, floating-point addition and `toFixed` never handle monetary values. The maximum
-  supported individual balance is 99,999,999,999,999,999.99 EUR (`NUMERIC(19,2)`). Aggregate
-  totals can exceed that maximum without rounding. Unexpected precision/ranges/currencies
-  fail validation rather than displaying rounded data. Account numbers remain 20-digit strings.
-- `Intl.NumberFormat` formats the integer portion as a bigint; the exact two-digit cent
-  portion is inserted separately. EUR display uses en-IE grouping and two decimal places.
-  Query data is memory-only; serializing these bigint values would require a custom serializer.
-- Query keys include the authenticated user ID. Read requests consume query cancellation
-  signals, refetch on mount/focus, and use at most one retry for network/server errors.
-  Authorization, ownership and malformed-response errors are not automatically retried.
-- Successful creation caches the detail and invalidates account queries, following
-  [TanStack Query mutation invalidation](https://tanstack.com/query/latest/docs/framework/react/guides/invalidations-from-mutations).
-  The dashboard and list share the same owner-scoped list query.
-- Confirmation is required; duplicate clicks are guarded synchronously and submission stays
-  disabled during the mutation/refetch. A pending creation also disables creation after
-  navigation between dashboard and accounts. Account creation is never automatically retried.
-- The backend account-creation endpoint has no idempotency key. A timeout may happen after
-  creation commits, so the dialog warns that the outcome is uncertain and offers a read-only
-  refresh instead of resubmission. Client guards cannot guarantee exactly-once creation
-  across lost responses, multiple tabs or separate clients. No backend changes were made.
-- Account listing is unpaginated because the existing backend endpoint is unpaginated.
-  There is no live balance subscription or background polling; mount/focus/invalidation
-  refreshes data. Real browser/device and assistive-technology review remains manual.
-
-## Milestone 5.4 changed files
-
-| Files                                                                                                                         | Responsibility                                                                                    |
-| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `src/api/accounts.ts`, `src/schemas/account.ts`                                                                               | Lossless API parsing, account validation and DTO types                                            |
-| `src/utils/money.ts`, `src/utils/account-errors.ts`                                                                           | Exact cent arithmetic/formatting and safe account errors/retry rules                              |
-| `src/hooks/useAccounts.ts`                                                                                                    | Owner-scoped queries, cancellation, creation mutation and invalidation                            |
-| `src/components/AccountCards.tsx`, `src/components/AccountError.tsx`, `src/components/CreateAccountDialog.tsx`                | Responsive account display, errors and guarded creation flow                                      |
-| `src/pages/DashboardPage.tsx`, `src/pages/AccountsPage.tsx`, `src/pages/AccountDetailsPage.tsx`                               | Functional customer dashboard, account listing and details                                        |
-| `src/routes/AppRoutes.tsx`, `src/pages/AuthPage.tsx`, `src/components/WorkspaceNavigation.tsx`, `src/pages/WorkspacePage.tsx` | Account route wiring, safe login return, active navigation and removal of superseded placeholders |
-| `src/api/accounts.test.ts`, `src/utils/money.test.ts`, `src/pages/Accounts.test.tsx`, `src/test/accounts.ts`                  | API, precision, component and lifecycle coverage with deterministic fixtures                      |
-| `src/App.test.tsx`, `src/pages/AuthPage.test.tsx`                                                                             | Preserve existing layout/authentication coverage with account API mocks                           |
-| `src/integration/accounts.integration.ts`, `scripts/auth-integration.py`                                                      | Real account lifecycle, two-customer isolation and database/ledger verification                   |
-| `package.json`, `package-lock.json`, `README.md`                                                                              | lossless-json 4.3.4 and milestone documentation                                                   |
-
-## Milestone 5.3 changed files
-
-| Files                                                                                                                                         | Responsibility                                                                              |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `src/api/auth.ts`, `src/api/client.ts`, `src/api/session.ts`                                                                                  | Public auth/profile APIs, authenticated transport, session isolation and expiration parsing |
-| `src/schemas/auth.ts`, `src/utils/auth-errors.ts`                                                                                             | Request/response contracts and safe validation/error messages                               |
-| `src/context/auth-context.ts`, `src/context/AuthProvider.tsx`, `src/context/AppProviders.tsx`, `src/hooks/useAuth.ts`                         | In-memory session state, profile verification, lifecycle and provider wiring                |
-| `src/pages/AuthPage.tsx`, `src/components/UserMenu.tsx`                                                                                       | Functional forms, profile display and logout                                                |
-| `src/routes/RequireAuth.tsx`, `src/routes/AppRoutes.tsx`                                                                                      | Authentication, role restrictions and nested routing                                        |
-| `src/layouts/AuthLayout.tsx`, `src/layouts/WorkspaceLayout.tsx`, `src/components/WorkspaceNavigation.tsx`                                     | Replace public preview labels and controls with authenticated workspace navigation          |
-| `src/App.test.tsx`, `src/api/session.test.ts`, `src/context/AuthProvider.test.tsx`, `src/pages/AuthPage.test.tsx`, `src/schemas/auth.test.ts` | Layout compatibility, transport, session, form and authorization regressions                |
-| `src/integration/auth.integration.ts`, `scripts/auth-integration.py`, `vitest.integration.config.ts`                                          | Real API contract test and disposable PostgreSQL/backend/Vite runner                        |
-| `package.json`, `vite.config.ts`, `tsconfig.node.json`, `README.md`                                                                           | Integration command, test separation, strict config checks and documentation                |
-
-## Installed versions (2026-12-16)
-
-| Package                       | Installed version |
-| ----------------------------- | ----------------- |
-| `react`                       | 19.3.1            |
-| `react-dom`                   | 19.3.1            |
-| `typescript`                  | 6.0.3             |
-| `vite`                        | 8.4.4             |
-| `@vitejs/plugin-react`        | 6.3.1             |
-| `@mui/material`               | 9.6.0             |
-| `@mui/icons-material`         | 9.6.0             |
-| `@emotion/react`              | 11.14.0           |
-| `@emotion/styled`             | 11.14.1           |
-| `react-router-dom`            | 7.18.7            |
-| `axios`                       | 1.22.0            |
-| `lossless-json`               | 4.3.4             |
-| `@tanstack/react-query`       | 5.108.7           |
-| `react-hook-form`             | 7.93.0            |
-| `@hookform/resolvers`         | 7.0.21            |
-| `zod`                         | 4.6.7             |
-| `eslint`                      | 10.17.0           |
-| `typescript-eslint`           | 8.76.0            |
-| `prettier`                    | 3.10.3            |
-| `vitest`                      | 5.1.2             |
-| `@testing-library/react`      | 16.3.3            |
-| `@testing-library/jest-dom`   | 8.0.0             |
-| `@testing-library/user-event` | 14.6.15           |
-| `jsdom`                       | 31.3.0            |
-| `axe-core`                    | 4.14.1            |
-
-## Milestone 5.8: responsive, accessibility and performance review
-
-[Detailed findings, changed files, validation and manual limitations](docs/milestone-5.8-review.md).
-
-- Narrow-screen authentication headers stack; history pagination wraps; long alerts,
-  account options and headers wrap without hiding financial amounts. Existing card-based
-  history remains readable without introducing horizontal tables.
-- Mobile navigation exposes one named modal. The profile popover has a named dialog and
-  keyboard-operable actions. Theme input boundaries and two-tone focus rings have
-  contrast regression coverage; controls retain touch targets and reduced-motion behavior.
-- Route navigation focuses and announces the page heading. Returning from transfer/funding
-  review restores a meaningful focus target; the active workflow step is identified.
-- Screen rendering errors show a safe fallback inside the financial providers, preserving
-  original idempotency keys and payloads. Recovery navigation never submits a payment.
-  A separate outer boundary covers provider/bootstrap rendering failures conservatively.
-- Existing lazy routes remain. Financial providers and authentication transport load on
-  demand; once mounted, financial providers survive logout for original-actor recovery.
-  No monetary parsing, authorization, idempotency or cache isolation guarantee is relaxed.
-- 312 frontend tests and 5 isolated real-backend integration tests pass. Lint, strict
-  type checking, formatting and the production build pass. No backend or Docker changes.
-
-After `npm run build`, run `node scripts/bundle-report.mjs` to inspect deduplicated static
-JavaScript dependency graphs from the Vite manifest. The entry falls from 576.69 to
-489.44 kB; cold sign-in JavaScript falls from 754.42 to 668.77 kB. The authenticated
-dashboard graph increases slightly (713.18 to 715.14 kB); splitting defers work instead
-of eliminating all of it. Vite warnings remain enabled.
-
-## Milestone 5.9: full-stack browser testing
-
-[Architecture, scenarios, reconciliation, browser coverage and limitations](docs/milestone-5.9-review.md).
+Before the first browser run:
 
 ```sh
-npm ci
 npx playwright install chromium firefox webkit
-# Requires Docker, Java and the Maven wrapper prerequisites used by the backend.
 npm run test:fullstack
-# Optional focused run; still provisions a fresh disposable stack:
-python3 scripts/auth-integration.py --e2e --project=chromium-desktop
 ```
 
-`test:fullstack` extends the existing real-HTTP runner: disposable PostgreSQL 17 →
-actual Spring Boot/Flyway → independent loopback Vite proxy → Playwright browsers.
-Backend packaging occurs in a temporary source copy, and Vite uses a temporary private
-cache. Existing development servers, databases and ports are not reused or stopped.
-The runner cleans up only its own process groups and newly named Docker container.
+Docker, Python 3, Java/Maven and Node are needed. Linux hosts may additionally need the
+browser system libraries required by Playwright. The runner packages a temporary backend
+source copy, starts a new PostgreSQL 17 container and an independent Vite server/cache,
+and cleans up only its own process groups/container. It does not read backend development
+environment files or reuse development data/ports. Generated administrator provisioning
+and the canonical PENDING fixture occur only inside the disposable database.
 
-Playwright 1.66.0 and @axe-core/playwright 4.14.1 are development dependencies. Browser
-projects cover desktop Chromium, Firefox and WebKit, a 320px Chromium touch phone and
-a 768px WebKit touch tablet. Separate checks exercise real Chromium tab zoom at 200%
-and 400% in a temporary profile, and server JWT expiry after the existing clock leeway.
-The test-only zoom extension is created in temporary storage and never installed into
-the user's browser. Screen-reader and physical-device checks remain manual.
+Final verification on 2026-12-17: **298 backend, 312 frontend, 5 real-HTTP and 57 browser
+checks passed** (672 total). Lint, typecheck, formatting and production build pass.
+The disposable database contains 143 payments, 130 balanced journals, 260 entries and
+142 matching outbox events, with zero reconciliation mismatches. See the completion
+report for scope, browser coverage and limitations.
 
-Journeys cover registration, login, account creation, simulated funding, transfers,
-details, histories, pagination, logout, duplicate confirmation, conflicting keys,
-insufficient funds, authorization/ownership, session switching/expiry, network failure
-and original-intent recovery after committed responses are lost. PostgreSQL verifies
-exact balances, postings, balanced journals and terminal-payment/outbox consistency.
-No monetary assertions use floating-point arithmetic.
+The internal `test:integration` and `test:e2e` commands require runner-owned fixture
+injection; do not point them at development/production data. Browser retries are disabled.
+Traces, screenshots, video and persisted auth-state files are not retained, synthetic
+passwords/bearer credentials are redacted from browser output, and failure artifacts are
+discarded. The real server-expiry check deliberately waits about two minutes for expiry
+plus existing skew. These browser tests use Vite development assets; production build is
+checked separately, not deployed to an external environment.
 
-`npm run test:e2e` is the internal Playwright command: it requires the runner's private
-fixture environment and intentionally fails without it. Never point it at development
-or production data. Retries are disabled. JWTs/auth state, traces, video and screenshots
-are not persisted; test output redacts synthetic credentials and failure artifacts are
-discarded. The existing five real-HTTP API-module tests run before browser tests.
+## Completion and limitations
 
-Real-browser auditing identified enabled refresh buttons fading through low-contrast
-disabled colors. Button color/background transitions are removed; the shadow transition
-is retained. Existing financial, authorization and recovery behavior remains unchanged.
+[Phase 5 completion report](docs/phase-5-completion.md) records all ten milestones, final
+suite counts, accounting reconciliation, bundle measurements and review findings.
+Historical evidence: [5.8 accessibility/performance](docs/milestone-5.8-review.md) and
+[5.9 full-stack/browser review](docs/milestone-5.9-review.md).
 
-Validation: **298 backend + 312 frontend + 5 real-HTTP + 57 browser checks pass**.
-Lint, strict type checking, formatting and production build pass. Final disposable
-database: **143 payments, 130 balanced journals, 260 entries, 142 outbox events**,
-with zero reconciliation mismatches. Milestone 5.9 is finalized as related commits on `feature/frontend`.
+The educational Phase 5 scope is implemented. Refresh tokens, cross-tab logout/recovery,
+server revocation, background recovery, live balances, account-status modification,
+customer/account search, fees/reversals/reservations, Kafka publishing and fraud detection
+are not implemented. Deployment/TLS, rate limits/quotas, restricted database runtime roles,
+load testing, production Web Vitals and manual assistive-technology verification remain
+separate work. Do not treat simulated funding, passing tests or accessibility automation
+as production financial-service certification.
