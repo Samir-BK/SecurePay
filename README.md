@@ -1,7 +1,7 @@
 # SecurePay
 
 SecurePay is an educational, simulated financial platform. **Phase 4 backend payment
-processing is complete.** It does not process real funds or connect to a real bank.
+processing and the Phase 5 customer/administrator frontend are implemented.** It does not process real funds or connect to a real bank.
 
 ## Implemented backend
 
@@ -11,26 +11,129 @@ simulated administrator funding, customer transfers, and payment/transaction his
 The project retains its package-by-layer architecture: controllers, DTOs, mappers,
 services, repositories, entities, and enums.
 
+## Full-stack architecture and features
+
+The React/TypeScript frontend provides registration/login, customer dashboards, account
+creation/details, transfers, payment lifecycle history, completed transaction history,
+and administrator access checks, simulated funding and payment inspection. Displayed
+financial data comes from the actual backend; platform statistics and account lookup
+features unsupported by that backend are not fabricated.
+
+```mermaid
+flowchart LR
+    Browser[React + TypeScript + Material UI] -->|HTTP /api| Proxy[Vite proxy in development]
+    Proxy --> API[Spring Boot + JWT + services + JPA]
+    API --> DB[PostgreSQL 17: Flyway + ledger + transactional outbox]
+```
+
+TanStack Query manages owner-scoped reads; Axios attaches an in-memory JWT. Zod validates
+contracts, and lossless JSON plus bigint cents preserve monetary precision. Client role
+guards guide navigation; backend authentication, eligibility and ownership checks remain
+the security boundary. Outbox rows are stored, not published to Kafka.
+
+```text
+backend/             Java package-by-layer implementation, migrations, tests and API docs
+frontend/src/        React package-by-layer implementation and unit/component tests
+frontend/e2e/        Playwright UI, accessibility, zoom and session tests
+frontend/scripts/    Disposable full-stack runner and bundle measurement
+frontend/docs/       Phase 5 completion and detailed review reports
+compose.yaml         Local PostgreSQL only; no application containers
+.env.example         Backend/Compose environment template, without working secrets
+```
+
+## Local development
+
+Prerequisites: Java 21+ with Java 21 source compatibility, a running Docker-compatible
+engine, Python 3 for integration runners, and Node/npm. The frontend pins Node 24.21.0
+in `.nvmrc`; validation used npm 11.19.0. The Maven wrapper is included.
+
+From the repository root, on first setup only:
+
+```sh
+cp .env.example .env
+```
+
+Edit `.env`: replace DB_PASSWORD and JWT_SECRET before starting your local environment.
+JWT_SECRET must be a Base64-encoded secret of at least 32 bytes; generate a new value with
+`openssl rand -base64 32` and put it only in your local file. Keep existing environment
+files and database volumes when resuming an existing setup. Never put secrets in VITE_*.
+
+```sh
+# Validate without printing interpolated credentials, then start your local PostgreSQL.
+docker compose config --quiet
+docker compose up -d postgres
+# Spring does not automatically load the root .env: export its shell-compatible values.
+set -a
+. ./.env
+set +a
+cd backend
+./mvnw spring-boot:run
+```
+
+The checked-in Compose file binds PostgreSQL to 127.0.0.1:5434; use DB_HOST=localhost,
+DB_PORT=5434 with this setup. DB_NAME, DB_USERNAME and DB_PASSWORD must match Compose.
+Spring listens on port 8080. Flyway applies migrations and Hibernate validates mappings.
+Compose stores local data in a persistent volume; it is not the disposable test database.
+
+In another terminal, from the repository root:
+
+```sh
+cd frontend
+nvm use                 # If nvm is installed; otherwise use the pinned Node version.
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173. Defaults proxy /api to http://127.0.0.1:8080, without a frontend
+environment file. For overrides, copy frontend/.env.example to frontend/.env only on first
+setup, edit it and restart Vite. Public registration creates CUSTOMER users; administrator
+screens require an existing eligible ADMIN. There is no public admin-provisioning API.
+Use the disposable browser suite for reproducible administrator journeys.
+
+Production requires serving frontend/dist with SPA fallback and routing /api to Spring,
+or configuring a supported absolute API base with backend CORS separately. Vite dev/preview
+servers are not production infrastructure. Deployment/TLS configuration is not supplied.
+
+See the [frontend guide](frontend/README.md) for routes, environment variables, security,
+exact money, caches, recovery policies and reproducible test commands.
+
+### Backend environment reference
+
+Values are exported to Spring; Compose reads the root `.env` for its PostgreSQL settings.
+The example contains placeholders, not usable signing credentials.
+
+| Variable                 | Example/default             | Purpose                                           |
+| ------------------------ | --------------------------- | ------------------------------------------------- |
+| `DB_NAME`                | `securepay_db` in example   | Required database name; match Compose             |
+| `DB_USERNAME`            | `securepay_user` in example | Required database login; match Compose            |
+| `DB_PASSWORD`            | Replace locally             | Required local database password; match Compose   |
+| `DB_HOST`                | `localhost` in example      | Required host for a host-run backend              |
+| `DB_PORT`                | `5434` in example           | Required host port; matches fixed Compose mapping |
+| `JWT_SECRET`             | Replace locally             | Required Base64 signing secret, at least 32 bytes |
+| `JWT_EXPIRATION_SECONDS` | `900`                       | Token lifetime in seconds                         |
+| `JWT_ISSUER`             | `securepay`                 | Validated issuer                                  |
+| `JWT_AUDIENCE`           | `securepay-api`             | Validated audience                                |
+
 ## REST endpoints
 
 All protected routes use `Authorization: Bearer <access-token>`. Actor identity comes
 only from the validated JWT, with current database eligibility checks.
 
-| Method | Route | Access |
-| --- | --- | --- |
-| POST | `/api/auth/register` | Public registration |
-| POST | `/api/auth/login` | Public login |
-| GET | `/api/users/me` | Authenticated user |
-| POST / GET | `/api/accounts` | Active CUSTOMER; create/list owned accounts |
-| GET | `/api/accounts/{id}` | Owned account |
-| POST | `/api/payments/transfers` | Active CUSTOMER owning source account |
-| GET | `/api/payments/{id}` | CUSTOMER owning source or destination account |
-| GET | `/api/payments` | Paginated, ownership-scoped payments |
-| GET | `/api/accounts/{id}/transactions` | Paginated, owned ledger history |
-| POST | `/api/admin/payments/funding` | Active ADMIN; simulated funding |
-| GET | `/api/admin/payments/{id}` | Active ADMIN; payment inspection |
-| GET | `/api/admin/status` | ADMIN access check |
-| GET | `/actuator/health` | Public health status |
+| Method     | Route                             | Access                                        |
+| ---------- | --------------------------------- | --------------------------------------------- |
+| POST       | `/api/auth/register`              | Public registration                           |
+| POST       | `/api/auth/login`                 | Public login                                  |
+| GET        | `/api/users/me`                   | Authenticated user                            |
+| POST / GET | `/api/accounts`                   | Active CUSTOMER; create/list owned accounts   |
+| GET        | `/api/accounts/{id}`              | Owned account                                 |
+| POST       | `/api/payments/transfers`         | Active CUSTOMER owning source account         |
+| GET        | `/api/payments/{id}`              | CUSTOMER owning source or destination account |
+| GET        | `/api/payments`                   | Paginated, ownership-scoped payments          |
+| GET        | `/api/accounts/{id}/transactions` | Paginated, owned ledger history               |
+| POST       | `/api/admin/payments/funding`     | Active ADMIN; simulated funding               |
+| GET        | `/api/admin/payments/{id}`        | Active ADMIN; payment inspection              |
+| GET        | `/api/admin/status`               | ADMIN access check                            |
+| GET        | `/actuator/health`                | Public health status                          |
 
 Financial POSTs require exactly one nonblank `Idempotency-Key` of at most 128 Java
 string characters. Keys are scoped by actor and payment type. Matching requests reuse
@@ -94,7 +197,7 @@ cd backend
 ./mvnw -Dtest=FinancialHttpSmokeTest test
 ```
 
-Full-suite verification on 2026-12-15: **298 tests passed; 0 failures, 0 errors,
+Backend verification rerun on 2026-12-17: **298 tests passed; 0 failures, 0 errors,
 0 skipped**. Coverage includes monetary bounds, migrations, constraints, ownership,
 authorization/replay, concurrent duplicate and conflicting requests, simultaneous
 spending, opposite-direction transfers, PENDING recovery, rollback/commit failures,
@@ -107,8 +210,41 @@ insufficient funds, isolation and both histories. Final balances are EUR 74.70/2
 with 3 payments, 2 journals, 4 entries, 3 consistent outbox events and no reconciliation
 violations. No development data or credentials are used.
 
+### Frontend and browser verification
+
+```sh
+cd frontend
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run format:check
+npm run build
+npx playwright install chromium firefox webkit
+# Five real-HTTP API-module checks against an isolated backend:
+python3 scripts/auth-integration.py
+# Those checks plus the complete browser matrix and SQL reconciliation:
+npm run test:fullstack
+```
+
+Phase 5 final verification on 2026-12-17: **298 backend + 312 frontend + 5 real-HTTP +
+57 browser checks passed**. Lint, strict type checking, formatting and production build
+pass. SQL verifies 130 balanced journals, 260 entries and 142 outbox events across 143
+payments, with zero reconciliation mismatches. These results include browser repetitions,
+not 672 distinct business scenarios.
+
+The full-stack runner creates its own PostgreSQL container, temporary backend build and
+independent Vite proxy/cache; it does not reuse development databases or stop development
+processes. Test administrator provisioning occurs only in that disposable database.
+Direct test:integration/test:e2e commands require runner-owned fixtures and must not be
+pointed at development/production data. See the [Phase 5 completion report](frontend/docs/phase-5-completion.md)
+for final counts, performance/accessibility evidence, branch review and limitations.
+
 ## Documentation and technical debt
 
+- [Frontend setup and architecture](frontend/README.md)
+- [Phase 5 completion report](frontend/docs/phase-5-completion.md)
+- [Browser and financial integration review](frontend/docs/milestone-5.9-review.md)
 - [Account management](backend/docs/account-management.md)
 - [Payment API contract](backend/docs/payment-api.md)
 - [Financial integrity and HTTP review](backend/docs/financial-integrity-review.md)
@@ -127,7 +263,8 @@ modification APIs and public admin provisioning are not implemented.
 
 - **Kafka/event streaming:** outbox publishing, delivery monitoring and consumer deduplication.
 - **Fraud detection:** Python/Scikit-learn models, decision workflow and MLflow/MLOps.
-- **Frontend:** React/TypeScript customer and administrator interfaces.
 
-These are roadmap items, not currently completed functionality. Phase 4 does not
-provide real external payment settlement or production financial-service certification.
+These are roadmap items, not currently completed functionality. The implemented frontend
+is no longer a future phase. In-memory sessions/recovery payloads, manual assistive-technology
+checks and production deployment/security hardening remain documented technical debt.
+SecurePay does not provide real external settlement or production financial-service certification.
