@@ -41,6 +41,16 @@ class KafkaInfrastructureIntegrationTest {
     }
 
     @Test
+    void cachedHealthProbeReachesDisposableBroker() {
+        var properties=new org.springframework.boot.kafka.autoconfigure.KafkaProperties();
+        properties.setBootstrapServers(List.of(kafka.getBootstrapServers()));
+        var health=new PipelineObservabilityConfig.KafkaPipelineHealth(properties,true,new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+        assertThat(health.health().getStatus().getCode()).isEqualTo("UNKNOWN");
+        health.probe();assertThat(health.health().getStatus().getCode()).isEqualTo("UP");
+        assertThat(health.health().getDetails()).containsOnlyKeys("enabled");
+    }
+
+    @Test
     void connectsAndExplicitlyProvisionsAllTopicsWithProposedPolicies() {
         runner().run(context -> {
             assertThat(context).hasNotFailed();
