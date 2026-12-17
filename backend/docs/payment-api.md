@@ -1,5 +1,14 @@
 # Payment REST API (Milestone 4.6)
 
+**Current Phase 6 contract:** endpoints/DTOs and default synchronous behavior are preserved.
+The opt-in request/terminal relay, validated result consumer and bounded deferred worker
+are implemented. After a separately approved cutover, transfers return 201/PENDING and
+replay 200/current state; gated posting requires valid assessment and fresh financial checks.
+Funding stays synchronous, no review/redrive HTTP endpoint is added, and admission remains
+disabled. The Phase 4 and milestone checkpoints below retain historical evidence. See
+[Phase 6 completion](../../docs/phase-6-completion.md) and the
+[verified 510-test integrity review](event-driven-financial-integrity-review.md).
+
 All endpoints require a valid bearer JWT. Actor UUIDs come exclusively from the
 validated JWT subject. Request bodies and query parameters cannot select the actor.
 Current database eligibility is checked in addition to JWT role authorization.
@@ -53,7 +62,7 @@ decimal representations share the same request fingerprint.
 New/replay classification comes from the unique-key-protected acceptance transaction,
 not a preliminary existence check. Legacy Java service methods retain their original
 return values and exception behavior; REST submission methods add transport metadata.
-No automatic recovery worker or Kafka publisher is included.
+At the Phase 4 baseline, no automatic recovery worker or Kafka publisher was included; Phase 6 adds the opt-in relay and bounded async deferred-posting worker, not generic PENDING recovery.
 
 ## Reads and pagination
 
@@ -121,8 +130,8 @@ enabled terminal outbox relay add post-commit Kafka delivery, sequencing, leased
 retry/failure tracking and sanitized diagnostics. They do not enable fraud requests,
 asynchronous transfers or a new financial consumer. Publication failures do not undo
 completed payments. See the [outbox operating guide](../../docs/outbox-publisher.md).
-The Phase 4 counts and future-scope statements above are historical; current backend
-verification is 360 passing tests on 2026-12-17, including the financial HTTP smoke.
+The Phase 4 counts and future-scope statements above are historical; the 6.3 checkpoint
+verification was 360 passing tests on 2026-12-17, including the financial HTTP smoke.
 
 ## Milestone 6.4 checkpoint
 
