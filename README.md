@@ -54,7 +54,7 @@ cp .env.example .env
 ```
 
 Edit `.env`: replace DB_PASSWORD and JWT_SECRET before starting your local environment.
-JWT_SECRET must be a Base64-encoded secret of at least 32 bytes; generate a new value with
+JWT_SECRET must be a Base64-encoded secret of exactly 32 decoded bytes; generate a new value with
 `openssl rand -base64 32` and put it only in your local file. Keep existing environment
 files and database volumes when resuming an existing setup. Never put secrets in VITE_*.
 
@@ -102,17 +102,17 @@ exact money, caches, recovery policies and reproducible test commands.
 Values are exported to Spring; Compose reads the root `.env` for its PostgreSQL settings.
 The example contains placeholders, not usable signing credentials.
 
-| Variable                 | Example/default             | Purpose                                           |
-| ------------------------ | --------------------------- | ------------------------------------------------- |
-| `DB_NAME`                | `securepay_db` in example   | Required database name; match Compose             |
-| `DB_USERNAME`            | `securepay_user` in example | Required database login; match Compose            |
-| `DB_PASSWORD`            | Replace locally             | Required local database password; match Compose   |
-| `DB_HOST`                | `localhost` in example      | Required host for a host-run backend              |
-| `DB_PORT`                | `5434` in example           | Required host port; matches fixed Compose mapping |
-| `JWT_SECRET`             | Replace locally             | Required Base64 signing secret, at least 32 bytes |
-| `JWT_EXPIRATION_SECONDS` | `900`                       | Token lifetime in seconds                         |
-| `JWT_ISSUER`             | `securepay`                 | Validated issuer                                  |
-| `JWT_AUDIENCE`           | `securepay-api`             | Validated audience                                |
+| Variable                 | Example/default             | Purpose                                                  |
+| ------------------------ | --------------------------- | -------------------------------------------------------- |
+| `DB_NAME`                | `securepay_db` in example   | Required database name; match Compose                    |
+| `DB_USERNAME`            | `securepay_user` in example | Required database login; match Compose                   |
+| `DB_PASSWORD`            | Replace locally             | Required local database password; match Compose          |
+| `DB_HOST`                | `localhost` in example      | Required host for a host-run backend                     |
+| `DB_PORT`                | `5434` in example           | Required host port; matches fixed Compose mapping        |
+| `JWT_SECRET`             | Replace locally             | Required Base64 signing secret, exactly 32 decoded bytes |
+| `JWT_EXPIRATION_SECONDS` | `900`                       | Token lifetime in seconds                                |
+| `JWT_ISSUER`             | `securepay`                 | Validated issuer                                         |
+| `JWT_AUDIENCE`           | `securepay-api`             | Validated audience                                       |
 
 ## REST endpoints
 
