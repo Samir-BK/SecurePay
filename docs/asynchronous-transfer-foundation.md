@@ -1,5 +1,10 @@
 # Asynchronous transfer foundation — Milestone 6.4
 
+**Current Phase 6 checkpoint:** Phase 6 is complete. Result validation/inbox, joining posting, bounded deferred recovery,
+protected observability and audited redrive are now implemented. This guide retains the 6.4
+foundation history; see [completion](phase-6-completion.md) and [consumer operations](fraud-result-consumer.md).
+No real scorer or live cutover is supplied; admission stays disabled.
+
 **Current checkpoint:** [Milestone 6.5](fraud-result-consumer.md) now implements opt-in
 result consumption/inbox, joining posting and bounded deferred recovery. A real scorer
 and live cutover remain absent; the descriptions below record the original 6.4 scope.
@@ -141,10 +146,10 @@ immutability and one journal per payment remain enforced.
 The database proves consistency of a persisted authorized result, not the honesty of a
 model or a compromised schema owner. Synthetic successful results exist **only in isolated
 test fixtures**. The production application does not seed or automatically manufacture them.
-The future consumer must authenticate/validate/correlate results and atomically deduplicate
+At the historical 6.4 boundary, the consumer still needed to authenticate/validate/correlate results and atomically deduplicate
 its inbox with posting. Existing authenticated posting wrappers still use REQUIRES_NEW;
-6.5 must introduce a joining core before wrapping posting in an inbox transaction. A nested
-REQUIRES_NEW call alone would not satisfy that future atomicity requirement.
+6.5 introduced the joining core before wrapping posting in an inbox transaction. A nested
+REQUIRES_NEW call alone would not satisfy that atomicity requirement. Phase 6.5 now uses the MANDATORY joining core.
 
 ## Verification
 
@@ -168,11 +173,12 @@ part of the full run. See [PLAN.md](../PLAN.md) for the final recorded counts.
 
 ## Limitations and next milestone
 
-No Kafka fraud-result consumer/inbox, scorer, background PENDING recovery, reassessment,
+Historical 6.4 limitations (consumer/inbox and bounded deferred recovery were added in 6.5): no scorer, generic PENDING recovery, reassessment,
 review release/API, fund reservations, cancellation, production cutover or new frontend is
 implemented. Policies/results must not be fabricated to make a pending demo finish. Keep
 the flag false and database mode SYNCHRONOUS until the separate readiness/cutover gate.
-Outbox delivery remains at least once; future consumers must deduplicate original IDs.
+Outbox delivery remains at least once; the implemented backend result consumer deduplicates
+original IDs, and the future Phase 7 risk consumer must do the same for requests.
 Public PENDING does not distinguish review from technical holds; existing reload/session
 recovery limitations and deployment role separation remain.
 
