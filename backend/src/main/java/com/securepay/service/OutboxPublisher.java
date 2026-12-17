@@ -27,6 +27,7 @@ public final class OutboxPublisher {
     private final OutboxPublisherProperties settings;
     private final ScheduledExecutorService heartbeats;
     private final Clock clock;
+    private PipelineTelemetry telemetry=PipelineTelemetry.noop();
     private final AtomicBoolean running=new AtomicBoolean();
     private volatile Instant circuitOpenUntil=Instant.MIN;
     private boolean preferDiagnostic;
@@ -36,6 +37,12 @@ public final class OutboxPublisher {
             ScheduledExecutorService heartbeats, Clock clock) {
         this.repository=repository; this.sender=sender; this.validator=validator;
         this.settings=settings; this.heartbeats=heartbeats; this.clock=clock;
+    }
+
+    public OutboxPublisher(OutboxRelayRepository repository, OutboxEventSender sender,
+            TerminalEventValidator validator, OutboxPublisherProperties settings,
+            ScheduledExecutorService heartbeats, Clock clock, PipelineTelemetry telemetry) {
+        this(repository,sender,validator,settings,heartbeats,clock);this.telemetry=telemetry;
     }
 
     @Scheduled(fixedDelayString="${securepay.outbox.publisher.poll-interval:1s}",
@@ -53,6 +60,9 @@ public final class OutboxPublisher {
                 if (next.isEmpty()) break;
                 ClaimedOutboxEvent event=next.orElseThrow();
                 processed++;
+                var path=event.diagnostic() ? PipelineTelemetry.Path.DIAGNOSTIC : PipelineTelemetry.Path.OUTBOX;
+                telemetry.signal(path,PipelineTelemetry.Outcome.ATTEMPT);
+                long started=System.nanoTime();
                 var heartbeat=heartbeats.scheduleAtFixedRate(() -> renew(event),
                         settings.heartbeatInterval().toMillis(),settings.heartbeatInterval().toMillis(),TimeUnit.MILLISECONDS);
                 try {
@@ -60,7 +70,8 @@ public final class OutboxPublisher {
                     if (event.attempts()>=10 || event.createdAt().plus(Duration.ofMinutes(5)).isBefore(clock.instant()))
                         log.warn("Outbox delivery backlog eventId={} attempts={}",event.id(),event.attempts());
                     sender.send(event);
-                    if (!repository.acknowledge(event)) log.warn("Outbox acknowledgement fenced eventId={}",event.id());
+                    boolean acknowledged=repository.acknowledge(event);
+                    telemetry.signal(path,acknowledged ? PipelineTelemetry.Outcome.ACKNOWLEDGED : PipelineTelemetry.Outcome.FENCED);
                 } catch (InvalidOutboxEventException poison) {
                     quarantine(event);
                 } catch (Exception failure) {
@@ -70,15 +81,15 @@ public final class OutboxPublisher {
                     }
                     if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
                     // A send or DB acknowledgement failure can be ambiguous: never assume no broker commit.
-                    try { repository.retry(event,"ACK_UNCERTAIN",retryDelay(event.attempts())); }
+                    try { telemetry.signal(path,repository.retry(event,"ACK_UNCERTAIN",retryDelay(event.attempts())) ? PipelineTelemetry.Outcome.DEFERRED : PipelineTelemetry.Outcome.FENCED); }
                     catch (RuntimeException databaseUnavailable) { /* Lease expiry is the durable fallback. */ }
                     circuitOpenUntil=clock.instant().plus(settings.circuitCooldown());
                     log.warn("Outbox delivery deferred eventId={} code=ACK_UNCERTAIN",event.id());
                     break;
-                } finally { heartbeat.cancel(false); }
+                } finally { heartbeat.cancel(false);telemetry.latency(path,started); }
             }
         } catch (RuntimeException databaseUnavailable) {
-            log.warn("Outbox polling deferred code=DATABASE_UNAVAILABLE");
+            telemetry.signal(PipelineTelemetry.Path.OUTBOX,PipelineTelemetry.Outcome.FAILED);
         } finally { running.set(false); }
         return processed;
     }
@@ -92,9 +103,8 @@ public final class OutboxPublisher {
     }
 
     private void quarantine(ClaimedOutboxEvent event) {
-        if (repository.quarantine(event))
-            log.error("Outbox event quarantined eventId={} code=PUBLISH_POISON",event.id());
-        else log.warn("Outbox quarantine fenced eventId={}",event.id());
+        telemetry.signal(event.diagnostic() ? PipelineTelemetry.Path.DIAGNOSTIC : PipelineTelemetry.Path.OUTBOX,
+            repository.quarantine(event) ? PipelineTelemetry.Outcome.QUARANTINED : PipelineTelemetry.Outcome.FENCED);
     }
 
     private void renew(ClaimedOutboxEvent event) {
