@@ -76,6 +76,10 @@ class FraudResultConsumerIntegrationTest {
     @Autowired SimulatedFundingService funding;
     @Autowired LedgerPostingService posting;
     @Autowired FraudResultService results;
+    @Autowired EventRedriveService redrive;
+    @Autowired EventRedriveRepository redriveRepository;
+    @Autowired PipelineTelemetry telemetry;
+    @Autowired io.micrometer.core.instrument.MeterRegistry meters;
     @Autowired FraudResultValidator validator;
     @Autowired FraudInboxRepository inbox;
     @Autowired OutboxRelayRepository outbox;
@@ -162,6 +166,144 @@ class FraudResultConsumerIntegrationTest {
     private long committed(TopicPartition partition) {
         try (Admin admin=admin()) { var offset=admin.listConsumerGroupOffsets(FraudInboxRepository.CONSUMER).partitionsToOffsetAndMetadata().get(10,TimeUnit.SECONDS).get(partition);return offset==null ? -1 : offset.offset(); }
         catch (Exception notCommitted) { return -1; }
+    }
+
+    private void operator() {
+        User operator=user();jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?",operator.getId());
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(operator.getId().toString(),"unused",List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+    }
+    private byte[] sha(byte[] bytes) {
+        try { return java.security.MessageDigest.getInstance("SHA-256").digest(bytes); }
+        catch(Exception impossible) { throw new IllegalStateException(impossible); }
+    }
+    private ConsumerRecord<String,byte[]> repairableQuarantine(UUID payment) {
+        var record=record(event(payment,"LOW_RISK","0.100000"));
+        var unavailable=new FraudInboxRepository(jdbc) {
+            @Override public Optional<Snapshot> lockSnapshot(UUID paymentId,UUID assessmentId) { return Optional.empty(); }
+        };
+        assertThat(new FraudResultService(unavailable,posting,validator,transactions).handle(record)).isEqualTo("QUARANTINED");
+        return record;
+    }
+    private EventRedriveService.Result reopen(UUID request,ConsumerRecord<String,byte[]> record) {
+        var event=validator.validate(record.topic(),record.key(),record.value());
+        return redrive.redrive(request,EventRedriveService.Target.CONSUMER,event.eventId(),sha(record.value()),
+            EventRedriveService.Reason.CONFIGURATION_REPAIRED,record.value());
+    }
+    @Test void auditedConsumerRedriveReusesIdentityAndCommitsOnlyOneFinancialEffect() {
+        UUID payment=pending("12.34");var record=repairableQuarantine(payment);operator();UUID request=UUID.randomUUID();
+        var accepted=reopen(request,record);assertThat(reopen(request,record)).isEqualTo(accepted);
+        assertThat(receipt(validator.validate(record.topic(),record.key(),record.value()).eventId())).isEqualTo("APPLIED");
+        balances("87.66","12.34");assertThat(count("ledger_journals",payment)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM event_redrive_audit",Integer.class)).isEqualTo(1);
+        assertThat(results.handle(record)).isEqualTo("APPLIED");assertThat(count("ledger_journals",payment)).isEqualTo(1);
+        assertThrows(IllegalStateException.class,() -> reopen(UUID.randomUUID(),record));
+        assertThrows(DataAccessException.class,() -> jdbc.update("UPDATE event_redrive_audit SET reason='INFRASTRUCTURE_REPAIRED' WHERE id=?",accepted.auditId()));
+        assertThrows(DataAccessException.class,() -> jdbc.update("DELETE FROM event_redrive_audit WHERE id=?",accepted.auditId()));
+    }
+    @Test void consumerRedriveRequiresExactBytesAndAnEligibleOperator() {
+        UUID payment=pending("1.00");var record=repairableQuarantine(payment);
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,() -> reopen(UUID.randomUUID(),record));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(sender.getId().toString(),"unused",List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,() -> reopen(UUID.randomUUID(),record));
+        operator();UUID operator=UUID.fromString(SecurityContextHolder.getContext().getAuthentication().getName());
+        var changed=JSON.readTree(record.value()).deepCopy();((ObjectNode)changed).put("occurredAt",Instant.now().plusSeconds(1).toString());
+        var altered=new ConsumerRecord<String,byte[]>(record.topic(),record.partition(),record.offset(),record.key(),JSON.writeValueAsBytes(changed));
+        assertThrows(IllegalStateException.class,() -> reopen(UUID.randomUUID(),altered));
+        jdbc.update("UPDATE users SET status='SUSPENDED' WHERE id=?",operator);
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,() -> reopen(UUID.randomUUID(),record));
+        balances("100.00","0.00");assertThat(jdbc.queryForObject("SELECT count(*) FROM event_redrive_audit",Integer.class)).isZero();
+    }
+    @ParameterizedTest @ValueSource(strings={"TECHNICAL_HOLD","REVIEW_REQUIRED","ELIGIBILITY_HOLD"})
+    void redriveCannotClearExistingWorkflowHolds(String hold) {
+        UUID payment=pending("1.00");var record=repairableQuarantine(payment);
+        new TransactionTemplate(transactions).executeWithoutResult(status -> inbox.stage(payment,hold,"POSTING_UNAVAILABLE"));operator();
+        assertThrows(IllegalStateException.class,() -> reopen(UUID.randomUUID(),record));balances("100.00","0.00");assertThat(stage(payment)).isEqualTo(hold);
+    }
+    @Test void stillInvalidConsumerCorrelationRollsBackRedriveAndItsAudit() {
+        UUID payment=pending("1.00");var body=event(payment,"LOW_RISK","0.100000");body.withObject("payload").put("policyVersion","wrong-policy");
+        var record=record(body);assertThat(results.handle(record)).isEqualTo("QUARANTINED");operator();
+        assertThrows(IllegalStateException.class,() -> reopen(UUID.randomUUID(),record));
+        assertThat(receipt(id(body))).isEqualTo("QUARANTINED");assertThat(jdbc.queryForObject("SELECT count(*) FROM event_redrive_audit",Integer.class)).isZero();balances("100.00","0.00");
+    }
+    @Test void quarantinedReceiptCannotBeReopenedWithoutSameTransactionAudit() {
+        UUID payment=pending("1.00");var record=repairableQuarantine(payment);var event=validator.validate(record.topic(),record.key(),record.value());
+        assertThrows(DataAccessException.class,() -> jdbc.update("UPDATE consumer_inbox SET outcome='PROCESSING',processed_at=NULL WHERE event_id=?",event.eventId()));
+        balances("100.00","0.00");
+    }
+    @Test void publishedOutboxReplayPreservesBytesFirstAcknowledgementAndAttemptHistory() throws Exception {
+        var first=outbox.claimNext(Duration.ofSeconds(30)).orElseThrow();
+        new KafkaOutboxEventSender(kafkaTemplate,Duration.ofSeconds(10)).send(first);assertThat(outbox.acknowledge(first)).isTrue();
+        var acknowledged=jdbc.queryForObject("SELECT published_at FROM outbox_events WHERE id=?",java.sql.Timestamp.class,first.id());
+        operator();UUID request=UUID.randomUUID();
+        var audit=redrive.redrive(request,EventRedriveService.Target.OUTBOX,first.id(),first.sha256(),EventRedriveService.Reason.INFRASTRUCTURE_REPAIRED,null);
+        assertThat(redrive.redrive(request,EventRedriveService.Target.OUTBOX,first.id(),first.sha256(),EventRedriveService.Reason.INFRASTRUCTURE_REPAIRED,null)).isEqualTo(audit);
+        assertThrows(IllegalStateException.class,() -> redrive.redrive(request,EventRedriveService.Target.OUTBOX,first.id(),first.sha256(),EventRedriveService.Reason.CONFIGURATION_REPAIRED,null));
+        var replay=outbox.claimNext(Duration.ofSeconds(30)).orElseThrow();assertThat(replay.id()).isEqualTo(first.id());assertThat(replay.bytes()).isEqualTo(first.bytes());
+        assertThat(replay.attempts()).isEqualTo(first.attempts()+1);
+        assertThat(outbox.retry(replay,"ACK_UNCERTAIN",Duration.ZERO)).isTrue();
+        replay=outbox.claimNext(Duration.ofSeconds(30)).orElseThrow();new KafkaOutboxEventSender(kafkaTemplate,Duration.ofSeconds(10)).send(replay);
+        assertThat(outbox.acknowledge(replay)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT published_at FROM outbox_events WHERE id=?",java.sql.Timestamp.class,first.id())).isEqualTo(acknowledged);
+        assertThat(jdbc.queryForObject("SELECT last_delivery_at>=published_at FROM outbox_events WHERE id=?",Boolean.class,first.id())).isTrue();balances("100.00","0.00");
+        assertThrows(DataAccessException.class,() -> jdbc.update("UPDATE outbox_events SET delivery_state='READY' WHERE id=?",first.id()));
+    }
+    @Test void validQuarantinedOutboxUsesExistingPublisherForRecoveryAndInstrumentation() {
+        var event=outbox.claimNext(Duration.ofSeconds(30)).orElseThrow();assertThat(outbox.quarantine(event)).isTrue();operator();
+        redrive.redrive(UUID.randomUUID(),EventRedriveService.Target.OUTBOX,event.id(),event.sha256(),EventRedriveService.Reason.CONFIGURATION_REPAIRED,null);
+        var executor=Executors.newSingleThreadScheduledExecutor();
+        try {
+            var publisher=new OutboxPublisher(outbox,new KafkaOutboxEventSender(kafkaTemplate,Duration.ofSeconds(10)),new TerminalEventValidator(),
+                new OutboxPublisherProperties(10,Duration.ofSeconds(30),Duration.ofSeconds(5),Duration.ofSeconds(25),Duration.ofSeconds(1),Duration.ofMinutes(5),Duration.ofSeconds(30)),executor,Clock.systemUTC(),telemetry);
+            publisher.publishBatch();assertThat(jdbc.queryForObject("SELECT delivery_state FROM outbox_events WHERE id=?",String.class,event.id())).isEqualTo("PUBLISHED");
+            assertThat(meters.get("securepay.pipeline.events").tag("path","outbox").tag("outcome","acknowledged").counter().count()).isGreaterThanOrEqualTo(1);
+            telemetry.refresh();assertThat(meters.get("securepay.pipeline.snapshot.available").gauge().value()).isEqualTo(1);
+        } finally { executor.shutdownNow(); }
+    }
+    @Test void outboxRedriveRefusesLiveClaimsAndChangedHash() {
+        var event=outbox.claimNext(Duration.ofSeconds(30)).orElseThrow();operator();
+        assertThrows(IllegalStateException.class,() -> redrive.redrive(UUID.randomUUID(),EventRedriveService.Target.OUTBOX,event.id(),event.sha256(),EventRedriveService.Reason.INFRASTRUCTURE_REPAIRED,null));
+        assertThat(outbox.acknowledge(event)).isTrue();
+        assertThrows(IllegalStateException.class,() -> redrive.redrive(UUID.randomUUID(),EventRedriveService.Target.OUTBOX,event.id(),new byte[32],EventRedriveService.Reason.INFRASTRUCTURE_REPAIRED,null));
+    }
+    @Test void duplicateConsumerMeterAndDurableBacklogSnapshotReflectCommittedWork() {
+        UUID payment=pending("1.00");var record=record(event(payment,"LOW_RISK","0.100000"));
+        double before=Optional.ofNullable(meters.find("securepay.pipeline.events").tag("path","consumer").tag("outcome","duplicate").counter()).map(c -> c.count()).orElse(0d);
+        results.handle(record);results.handle(record);telemetry.refresh();
+        assertThat(meters.get("securepay.pipeline.events").tag("path","consumer").tag("outcome","duplicate").counter().count()).isEqualTo(before+1);
+        assertThat(meters.get("securepay.outbox.backlog").tag("state","ready").gauge().value()).isEqualTo(3);
+        assertThat(meters.get("securepay.consumer.inbox.records").tag("state","applied").gauge().value()).isEqualTo(1);
+    }
+
+    @Test void concurrentIdenticalRedriveRequestsHaveOneAuditAndOnePosting() throws Exception {
+        UUID payment=pending("1.00");var record=repairableQuarantine(payment);operator();
+        var authentication=SecurityContextHolder.getContext().getAuthentication();UUID request=UUID.randomUUID();
+        var executor=Executors.newFixedThreadPool(2);var start=new CountDownLatch(1);
+        try {
+            Callable<EventRedriveService.Result> action=() -> {
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+                try { start.await();return reopen(request,record); } finally { SecurityContextHolder.clearContext(); }
+            };
+            var first=executor.submit(action);var second=executor.submit(action);start.countDown();
+            assertThat(first.get(15,TimeUnit.SECONDS)).isEqualTo(second.get(15,TimeUnit.SECONDS));
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM event_redrive_audit",Integer.class)).isEqualTo(1);
+            assertThat(count("ledger_journals",payment)).isEqualTo(1);balances("99.00","1.00");
+        } finally { executor.shutdownNow(); }
+    }
+    @Test void redriveInfrastructureFailureRollsBackAuditReceiptAndLedgerThenRecovers() {
+        UUID payment=pending("1.00");var record=repairableQuarantine(payment);operator();UUID request=UUID.randomUUID();
+        var event=validator.validate(record.topic(),record.key(),record.value());
+        var failing=new EventRedriveService(redriveRepository,users,posting,inbox,validator,broken(),telemetry,transactions);
+        assertThrows(DataAccessException.class,() -> failing.redrive(request,EventRedriveService.Target.CONSUMER,event.eventId(),sha(record.value()),EventRedriveService.Reason.CONFIGURATION_REPAIRED,record.value()));
+        assertThat(receipt(event.eventId())).isEqualTo("QUARANTINED");balances("100.00","0.00");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM event_redrive_audit",Integer.class)).isZero();assertThat(count("ledger_journals",payment)).isZero();
+        reopen(request,record);assertThat(receipt(event.eventId())).isEqualTo("APPLIED");balances("99.00","1.00");
+    }
+    @Test void redriveCannotResetExistingExhaustedWorkBudget() {
+        UUID payment=pending("1.00");var record=repairableQuarantine(payment);var event=validator.validate(record.topic(),record.key(),record.value());
+        jdbc.update("INSERT INTO consumer_retry_tasks(consumer_name,event_id,payment_id,transport_bytes,stage,due_at,attempts,last_error_code) VALUES (?,?,?,?,'HELD',clock_timestamp(),5,'RETRY_EXHAUSTED')",FraudInboxRepository.CONSUMER,event.eventId(),payment,record.value());operator();
+        assertThrows(IllegalStateException.class,() -> reopen(UUID.randomUUID(),record));
+        assertThat(jdbc.queryForObject("SELECT attempts FROM consumer_retry_tasks WHERE event_id=?",Integer.class,event.eventId())).isEqualTo(5);
+        assertThat(jdbc.queryForObject("SELECT stage FROM consumer_retry_tasks WHERE event_id=?",String.class,event.eventId())).isEqualTo("HELD");balances("100.00","0.00");
     }
 
     @Test void lowRiskPostsAndReceiptCommitsBeforeAcknowledgementWithoutJwt() {
