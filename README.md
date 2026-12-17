@@ -116,6 +116,18 @@ The example contains placeholders, not usable signing credentials.
 | `JWT_ISSUER`             | `securepay`                 | Validated issuer                                         |
 | `JWT_AUDIENCE`           | `securepay-api`             | Validated audience                                       |
 
+### Event pipeline observability (Milestone 6.6)
+
+Micrometer/Prometheus export, cached Kafka readiness and durable backlog/retry/quarantine
+metrics extend the existing recovery paths. Forward-only V7 adds immutable repair audit
+and replay metadata while preserving V1–V6 and first publication timestamps.
+Only root health is public (status only);
+management details, metrics, info and Prometheus require a current active ADMIN JWT.
+Audited exact-byte redrive is an internal administrator application operation, with no
+public endpoint or automatic hold release. Async admission stays off. See the
+[operating and recovery guide](docs/event-pipeline-operations.md) for access rules,
+metrics, sampling, repair procedure and deployment limits. No monitoring stack is installed.
+
 ### Optional Kafka foundation (Milestone 6.2)
 
 The pinned `apache/kafka:4.4.0` single-node KRaft broker has persistent storage, a
@@ -151,7 +163,9 @@ new transfers return 201 PENDING after atomically persisting their request; matc
 replay returns 200/current status without posting. Every gated posting must consume a
 valid low-risk assessment and pass fresh financial checks. Funding stays synchronous.
 See [async foundation and readiness requirements](docs/asynchronous-transfer-foundation.md).
-There is no fraud-result consumer or scorer yet; keep this mode disabled until ready.
+Milestone 6.5 adds an opt-in fraud-result consumer and transactional inbox; no real scorer
+or live cutover is supplied. See [consumer validation and recovery](docs/fraud-result-consumer.md).
+Admission remains disabled until separate model/security/operating readiness is approved.
 
 ## REST endpoints
 
@@ -271,6 +285,20 @@ idempotency, exact request publication, fraud gates, direct SQL bypass, expiry, 
 approved spending and approval/posting rollback. Default funding/transfers, the financial
 HTTP smoke and earlier publisher regressions also passed. V1–V4 remain unchanged.
 
+Milestone 6.5 verification on 2026-12-17: `./mvnw clean test` passed **451 tests**,
+zero failures/errors/skips. The 65 additions cover 37 Kafka/PostgreSQL consumer cases,
+17 strict validation cases and 11 configuration cases. Results include commit/offset
+failure redelivery, durable deduplication, bounded retries, safe DLQ and startup without a
+broker. The consumer flag and async admission default off; no policy/scorer is seeded.
+See [consumer operating guide](docs/fraud-result-consumer.md).
+
+Milestone 6.6 verification on 2026-12-18: `./mvnw clean test` passed **495 tests**,
+zero failures/errors/skips. The 44 additions cover pipeline metrics/logging/health,
+secure management endpoints, broker-outage funding compatibility and audited redrive
+identity, concurrency, rollback and fraud-gate preservation. V1–V6 remain unchanged;
+V7 applies successfully in isolated PostgreSQL tests. Admission stays off. See the
+[operating guide and limits](docs/event-pipeline-operations.md).
+
 ### Frontend and browser verification
 
 ```sh
@@ -303,8 +331,10 @@ for final counts, performance/accessibility evidence, branch review and limitati
 
 ## Documentation and technical debt
 
+- [Fraud-result consumer, inbox and recovery](docs/fraud-result-consumer.md)
 - [Async transfer foundation and cutover boundary](docs/asynchronous-transfer-foundation.md)
 - [Transactional outbox publisher](docs/outbox-publisher.md)
+- [Event observability and audited redrive](docs/event-pipeline-operations.md)
 - [Frontend setup and architecture](frontend/README.md)
 - [Phase 5 completion report](frontend/docs/phase-5-completion.md)
 - [Browser and financial integration review](frontend/docs/milestone-5.9-review.md)
@@ -326,8 +356,10 @@ modification APIs and public admin provisioning are not implemented.
 
 - **Kafka/event streaming:** infrastructure and the opt-in terminal outbox publisher are
   implemented, together with the disabled-by-default async acceptance/fraud-gate foundation.
-  Active assessed execution, consumer deduplication,
-  production monitoring and audited redrive remain future work.
+  Opt-in validated result consumption, inbox deduplication and bounded deferred recovery
+  are implemented. Milestone 6.6 adds metrics, protected management endpoints and audited
+  programmatic redrive. Real scorer/live cutover, operator tooling and production alerting
+  remain future work.
 - **Fraud detection:** Python/Scikit-learn models, decision workflow and MLflow/MLOps.
 
 The remaining event processing and fraud capabilities are roadmap items, not completed functionality. The implemented frontend
