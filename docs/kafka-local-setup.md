@@ -2,8 +2,9 @@
 
 **Current checkpoint:** Milestone 6.3 adds a separately enabled [terminal outbox publisher](outbox-publisher.md).
 The 6.2 scope below remains the infrastructure baseline. [Milestone 6.4](asynchronous-transfer-foundation.md)
-adds disabled async request acceptance/persistence and DB fraud gates; fraud consumers,
-scoring and live asynchronous cutover remain absent.
+adds disabled async request acceptance/persistence and DB fraud gates.
+[Milestone 6.5](fraud-result-consumer.md) adds opt-in validated consumption/inbox/recovery;
+a real scorer and live asynchronous cutover remain absent.
 
 Milestone 6.2 supplies infrastructure/configuration only. Payment services, REST
 contracts, Flyway V1/V2/V3, ledger guarantees, synchronous transfers and simulated
