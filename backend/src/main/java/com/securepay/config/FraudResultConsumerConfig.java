@@ -40,7 +40,9 @@ public class FraudResultConsumerConfig {
         factory.setCommonErrorHandler(errors);return factory;
     }
     @Bean FraudResultKafkaListener fraudResultKafkaListener(FraudResultService service) { return new FraudResultKafkaListener(service); }
-    @Bean FraudResultRetryWorker fraudResultRetryWorker(FraudResultService service,FraudConsumerProperties settings) {
-        return new FraudResultRetryWorker(service,settings);
+    @Bean FraudResultRetryWorker fraudResultRetryWorker(FraudResultService service,FraudConsumerProperties settings,
+            org.springframework.beans.factory.ObjectProvider<PipelineTelemetry> telemetry) {
+        var observer=telemetry.getIfAvailable();
+        return observer==null ? new FraudResultRetryWorker(service,settings) : new FraudResultRetryWorker(service,settings,observer);
     }
 }
