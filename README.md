@@ -29,7 +29,8 @@ flowchart LR
 TanStack Query manages owner-scoped reads; Axios attaches an in-memory JWT. Zod validates
 contracts, and lossless JSON plus bigint cents preserve monetary precision. Client role
 guards guide navigation; backend authentication, eligibility and ownership checks remain
-the security boundary. Outbox rows are stored, not published to Kafka.
+the security boundary. Outbox rows are stored, not published to Kafka. Milestone 6.2 adds optional Kafka
+infrastructure and topic provisioning; transfers and funding still execute synchronously.
 
 ```text
 backend/             Java package-by-layer implementation, migrations, tests and API docs
@@ -37,7 +38,7 @@ frontend/src/        React package-by-layer implementation and unit/component te
 frontend/e2e/        Playwright UI, accessibility, zoom and session tests
 frontend/scripts/    Disposable full-stack runner and bundle measurement
 frontend/docs/       Phase 5 completion and detailed review reports
-compose.yaml         Local PostgreSQL only; no application containers
+compose.yaml         Local PostgreSQL and optional Kafka; no application containers
 .env.example         Backend/Compose environment template, without working secrets
 ```
 
@@ -99,7 +100,7 @@ exact money, caches, recovery policies and reproducible test commands.
 
 ### Backend environment reference
 
-Values are exported to Spring; Compose reads the root `.env` for its PostgreSQL settings.
+Values are exported to Spring; Compose reads the root `.env` for its PostgreSQL and Kafka settings.
 The example contains placeholders, not usable signing credentials.
 
 | Variable                 | Example/default             | Purpose                                                  |
@@ -113,6 +114,26 @@ The example contains placeholders, not usable signing credentials.
 | `JWT_EXPIRATION_SECONDS` | `900`                       | Token lifetime in seconds                                |
 | `JWT_ISSUER`             | `securepay`                 | Validated issuer                                         |
 | `JWT_AUDIENCE`           | `securepay-api`             | Validated audience                                       |
+
+### Optional Kafka foundation (Milestone 6.2)
+
+The pinned `apache/kafka:4.4.0` single-node KRaft broker has persistent storage, a
+health check, a loopback host listener (`localhost:9092`) and a Compose-network listener
+(`kafka:19092`). No ZooKeeper is required. Start only this service when needed:
+
+```sh
+docker compose up -d --wait kafka
+```
+
+Set `SECUREPAY_KAFKA_ENABLED=true` in the backend environment and restart Spring to
+explicitly provision the six proposed topics. The default is `false`, so ordinary
+backend startup and financial tests do not contact Kafka. Enabling infrastructure
+**does not enable asynchronous payments, publish outbox rows or consume fraud results**.
+Kafka unavailability is nonfatal to backend startup; inspect logs and verify topics.
+
+See [Kafka setup, settings and isolated tests](docs/kafka-local-setup.md) and
+[the event-driven design](docs/event-driven-architecture.md). Local RF=1/plaintext is
+for development only; secure replicated deployment remains future work.
 
 ## REST endpoints
 
@@ -197,7 +218,7 @@ cd backend
 ./mvnw -Dtest=FinancialHttpSmokeTest test
 ```
 
-Backend verification rerun on 2026-12-17: **298 tests passed; 0 failures, 0 errors,
+Phase 4/5 baseline verification on 2026-12-17: **298 tests passed; 0 failures, 0 errors,
 0 skipped**. Coverage includes monetary bounds, migrations, constraints, ownership,
 authorization/replay, concurrent duplicate and conflicting requests, simultaneous
 spending, opposite-direction transfers, PENDING recovery, rollback/commit failures,
@@ -209,6 +230,11 @@ creates accounts, funds EUR 100, and transfers EUR 25.30. It verifies replays,
 insufficient funds, isolation and both histories. Final balances are EUR 74.70/25.30,
 with 3 payments, 2 journals, 4 entries, 3 consistent outbox events and no reconciliation
 violations. No development data or credentials are used.
+
+Milestone 6.2 verification on 2026-12-17: `./mvnw test` passed **306 tests**, including
+8 new configuration/Kafka integration checks, with zero failures/errors/skips. An isolated
+Compose smoke verified healthy startup, host/container listeners and persisted messages
+after container recreation. See [Kafka validation](docs/kafka-local-setup.md#validation-recorded-on-2026-12-17).
 
 ### Frontend and browser verification
 
@@ -261,10 +287,11 @@ modification APIs and public admin provisioning are not implemented.
 
 ## Future phases — not implemented
 
-- **Kafka/event streaming:** outbox publishing, delivery monitoring and consumer deduplication.
+- **Kafka/event streaming:** Milestone 6.2 infrastructure is implemented; outbox publishing,
+  asynchronous transfer cutover, delivery monitoring and consumer deduplication remain future work.
 - **Fraud detection:** Python/Scikit-learn models, decision workflow and MLflow/MLOps.
 
-These are roadmap items, not currently completed functionality. The implemented frontend
+The remaining event processing and fraud capabilities are roadmap items, not completed functionality. The implemented frontend
 is no longer a future phase. In-memory sessions/recovery payloads, manual assistive-technology
 checks and production deployment/security hardening remain documented technical debt.
 SecurePay does not provide real external settlement or production financial-service certification.
