@@ -9,11 +9,13 @@ for later approved milestones; it does not activate asynchronous transfers.
 **Implementation checkpoint:** Milestone 6.3 adds the [terminal-event outbox relay](outbox-publisher.md),
 V4 sequencing/transport/claim metadata and durable sanitized quarantine. [Milestone 6.4](asynchronous-transfer-foundation.md) adds V5 policy/workflow/assessment persistence,
 atomic request acceptance and fraud gates behind explicit DB/application controls. Default
-execution remains synchronous; no consumer/scorer/live cutover is activated.
+execution remains synchronous. [Milestone 6.5](fraud-result-consumer.md) now implements the
+opt-in validated result consumer, V6 inbox/bindings/retry persistence and joining ledger
+core; flags remain off and no scorer or live cutover is activated.
 Milestone 6.2 implements the local Kafka,
 client settings and opt-in topic foundation described in [Kafka setup](kafka-local-setup.md).
 The user authorized that milestone against this design. Its broker is pinned at 4.4.0,
-matching Boot-managed clients. The remaining workflow/schema/consumer changes and transfer
+matching Boot-managed clients. The remaining model, reassessment, review and operating changes and transfer
 cutover below remain future approval gates; the design itself makes no runtime changes.
 
 ## 1. Decisions for approval
@@ -704,3 +706,13 @@ External implementation semantics were checked against the official Kafka, Sprin
 and PostgreSQL references linked above; linked versions explain behavior, not a chosen
 broker/client release. Only Markdown/contract-example validation is appropriate to this
 design-only change. No runtime tests are claimed for the proposed architecture.
+
+## Milestone 6.6 implementation status
+
+The [operating guide](event-pipeline-operations.md) records implemented observability,
+secure management exposure and V7 audited repair. Operational redrive is a controlled
+administrator application service, without a public HTTP endpoint. Outbox replay reuses
+fenced relay state and preserves first acknowledgements; eligible same-byte quarantined
+consumer repair joins the existing consumer transaction. Applied receipts, decision
+bindings, fraud holds and retry budgets are never reset. Async admission remains disabled;
+this milestone does not authorize cutover, a scorer or a full monitoring stack.
