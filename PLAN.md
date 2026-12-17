@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-As of **2026-12-17**, Phases 1–5 are implemented within their agreed educational scope. `main` at **a55d6f0** includes the frontend implementation (PR #1) and finalization documentation (PR #2); the verified documentation baseline was committed as **410eceb**. Milestones 6.1 design, 6.2 Kafka foundation, 6.3 terminal outbox relay, 6.4 disabled async acceptance/fraud gates and 6.5 opt-in result consumption/inbox are delivered on `feature/event-driven-payments`. The user authorized 6.2 against the [event-driven proposal](docs/event-driven-architecture.md); 6.4 implements atomic request acceptance/persistence and DB gates; 6.5 adds atomic result validation/deduplication and joining posting; real scorer/security readiness and live asynchronous cutover remain separate later approvals. Inspect branch and working tree again before later implementation.
+As of **2026-12-18**, Phases 1–6 are implemented within their agreed educational scope. `main` at **410eceb** includes the frontend implementation (PR #1) and finalization documentation (PR #2); the verified documentation baseline was committed as **410eceb**. **Phase 6 (6.1–6.8) is complete** on `feature/event-driven-payments`: Kafka transport, guarded async acceptance, validated result consumption/deduplication, bounded recovery, audited redrive, observability and end-to-end integrity evidence. See [completion report](docs/phase-6-completion.md). Default synchronous behavior remains unchanged; asynchronous admission stays disabled. Phase 7 real scorer/risk-service work and live cutover remain separate later approvals. Inspect branch and working tree before later work.
 
 The baseline below was checked against current source, dependency manifests/lockfile, migrations, controllers, test definitions and existing reports. Historical full-stack results are distinguished from checks rerun during this review. See [AGENTS.md](AGENTS.md), [root setup](README.md), [the frontend guide](frontend/README.md) and [the Phase 5 completion report](frontend/docs/phase-5-completion.md).
 
@@ -15,13 +15,14 @@ The baseline below was checked against current source, dependency manifests/lock
 | 3     | Bank accounts and balances             | Complete                                                                                    |
 | 4     | Payment engine and double-entry ledger | Complete                                                                                    |
 | 5     | Frontend development                   | Complete within documented scope; manual accessibility and production-hardening gaps remain |
-| 6     | Kafka and event-driven architecture    | 6.1–6.5 delivered; consumer/admission default off, no real scorer/live cutover              |
+| 6     | Kafka and event-driven architecture    | Complete within disabled-admission scope; no real scorer/live cutover                       |
 | 7     | AI/ML fraud detection                  | Planned                                                                                     |
 | 8     | Fraud review and audit management      | Planned                                                                                     |
 | 9     | Security hardening and DevOps          | Planned                                                                                     |
 | 10    | Deployment and project finalization    | Planned                                                                                     |
 
-Five of ten phases complete (phase count, not effort estimate). Phase 6 is partially implemented: design, local Kafka/client/topic foundation, opt-in publication and disabled async acceptance/fraud gates and opt-in result consumption/inbox/recovery; default synchronous behavior remains unchanged.
+Six of ten phases complete (phase count, not effort estimate). Phase 6 completion does
+not authorize asynchronous admission, a fake scorer or deployment. Phase 7 scope is unchanged.
 
 ## Verified architecture and dependencies
 
@@ -88,10 +89,10 @@ Payment/transaction pages default to 20, cap at 100 and order by createdAt then 
 - [x] 6.4 Payment-request event and asynchronous lifecycle preparation: V5 policy/workflow/assessment persistence and database fraud gate; atomic async acceptance, stable request publication, status-only replay and fresh gated posting/recovery. Application flag and DB mode default synchronous/off, no automatic approval/cutover/fallback. See [foundation guide](docs/asynchronous-transfer-foundation.md).
 - [x] 6.5 Fraud-result consumer foundation: strict v1 validation/correlation, V6 transactional inbox/first-decision binding, MANDATORY joining posting, durable deduplication/quarantine and bounded deferred recovery. High risk routes to REVIEW_REQUIRED; receipt/effect commit precedes offset acknowledgement. Flags/admission remain off; only test fixtures supply results. See [consumer guide](docs/fraud-result-consumer.md).
 - [x] 6.6 Failure handling and observability: bounded-label Micrometer/Prometheus instrumentation, protected management endpoints, cached Kafka health, sanitized pipeline logs and V7 audited exact-identity redrive using existing relay/consumer paths. Async admission remains disabled. See [operating guide](docs/event-pipeline-operations.md).
-- [ ] 6.7 Integration and financial integrity tests: real Kafka and PostgreSQL, replay, concurrency, crash windows, authorization and ledger reconciliation.
-- [ ] 6.8 Documentation and phase review: event diagrams, operational instructions, test evidence, limitations and branch readiness. Git operations separate.
+- [x] 6.7 Integration and financial integrity tests: 15 real HTTP/PostgreSQL/Kafka journeys using a test-only request-driven assessor; disposable database cutover, publication/result consumption, duplicate/replay, broker pause/quarantine recovery, rollback/redelivery, concurrent spending, expiry and posting-time funds checks. Fifteen independent SQL reconciliation checks run after each scenario. See [financial integrity review](backend/docs/event-driven-financial-integrity-review.md).
+- [x] 6.8 Documentation and phase review: aligned current architecture/operating guides, completion report, reused verified 6.7 evidence, preserved defaults and Phase 7 scope; documentation-only consistency/link/format checks. No runtime edits or regression rerun. Git operations separate.
 
-Do not treat this proposed breakdown as authorization to implement all milestones at once. Agree on the asynchronous cutover before changing transfer semantics. Existing terminal outbox events and future request events must coexist safely with current uniqueness, immutability and payment/journal constraints; new state/schema changes require reviewed forward migrations. Topic/schema contracts and future database/application changes are described in 6.1. Milestone 6.2 selects/tests the broker/client foundation only; request schemas and fraud-gated acceptance/posting foundations are implemented in 6.4; opt-in result consumption is implemented in 6.5; the real scorer and live cutover remain unimplemented/disabled. The relay validates/publishes requests and terminal outcomes with explicit routing. Kafka provisioning defaults to disabled; enabling it does not change payments. Preserve synchronous execution until an approved cutover explicitly replaces it; never run two independent posting paths.
+Completed Phase 6 scope does not authorize later phases or live activation. Agree on the asynchronous cutover before changing transfer semantics. Existing terminal outbox events and future request events must coexist safely with current uniqueness, immutability and payment/journal constraints; new state/schema changes require reviewed forward migrations. Topic/schema contracts and future database/application changes are described in 6.1. Milestone 6.2 selects/tests the broker/client foundation only; request schemas and fraud-gated acceptance/posting foundations are implemented in 6.4; opt-in result consumption is implemented in 6.5; the real scorer and live cutover remain unimplemented/disabled. The relay validates/publishes requests and terminal outcomes with explicit routing. Kafka provisioning defaults to disabled; enabling it does not change payments. Preserve synchronous execution until an approved cutover explicitly replaces it; never run two independent posting paths.
 
 **6.1 design verification:** current source/contracts/constraints and primary Kafka/Spring/PostgreSQL references were reviewed. Markdown, local links and embedded JSON examples were checked. No runtime tests, Kafka resources, migrations or application changes are claimed for this design-only milestone.
 
@@ -157,6 +158,36 @@ Documentation formatting/local links, changed-file secret-pattern scan and diff 
 passed. Frontend/browser suites were not rerun: no frontend/business API changes. Metrics
 remain cached/process-local; no monitoring stack, real scorer, archive policy or operator
 HTTP/CLI/UI was added. See [operating guide](docs/event-pipeline-operations.md).
+
+**6.7 verification (2026-12-18):** final `./mvnw clean test` passed **510 tests**,
+zero failures/errors/skips. The 15 new real TCP HTTP/PostgreSQL 17/Kafka 4.4.0 journeys
+use a request-driven test-only assessor and a one-way cutover only in fresh disposable
+schemas. They verify success/review, concurrent HTTP idempotency, exact-byte duplicate
+results and request/terminal redrive, broker pause/recovery with synchronous funding/replay,
+real broker size-limit quarantine/repair, late-effect rollback/durable retry, unacknowledged
+inbox failure/redelivery, concurrent and opposite-direction transfers, real deadline expiry,
+posting-time insufficient funds, source ownership/roles and fraud-gate bypass rejection.
+Each scenario runs 15 independent SQL mismatch queries: all 225 checks passed. Across
+isolated scenario end states: 35 payments, 30 journals, 60 entries, 50 business outbox
+events, 19 inbox receipts and 3 redrive audits; zero mismatches. Review strengthened the
+balanced direct-SQL test to require the specific consumed-assessment gate failure.
+No runtime defect was confirmed; application source/dependencies, Docker configuration and
+V1–V7 are unchanged. Existing financial HTTP, ledger, concurrency, consumer, migration and
+security regressions passed. Format/local-link/credential-pattern/diff checks passed.
+No development data or live cutover was used. Frontend/browser suites were not rerun;
+real scorer/live activation, HA/disk-loss/process-kill qualification and production load
+remain outside this backend milestone. See the [financial integrity review](backend/docs/event-driven-financial-integrity-review.md).
+
+**6.8 finalization (2026-12-18):** documentation-only review aligns README, AGENTS, this
+plan and the existing architecture/setup/recovery guides with the implemented pipeline.
+[Phase 6 completion report](docs/phase-6-completion.md) covers migrations V4–V7, event
+contracts, opt-in configuration, guarantees, prior evidence and limits. Verified 6.7
+results are reused: **510 tests**, zero failures/errors/skips; 15 end-to-end scenarios,
+225 successful SQL checks and zero reconciliation mismatches. Existing reports/log evidence
+were inspected, not regenerated. No regression/frontend/browser suite was rerun. Markdown,
+local targets/anchors and non-documentation preservation are checked for finalization.
+Asynchronous admission remains off; Phase 7 dataset/model/Python/risk-owned persistence
+scope is preserved. All changes remain uncommitted; existing 6.7 work is retained.
 
 The agreed future flow remains: PENDING plus request event atomically → Kafka → Python fraud assessment → backend validates/deduplicates the result → fresh eligibility/funds checks before low-risk posting; high-risk outcomes await authorized review. Python never writes balances or ledger entries, AI failure never silently approves and there are no initial fund holds. Acceptance, fraud gates and validated consumer foundations are implemented behind disabled admission controls; the real Python scorer and approved live cutover remain future work.
 
