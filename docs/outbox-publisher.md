@@ -2,7 +2,9 @@
 
 **Current checkpoint:** [Milestone 6.4](asynchronous-transfer-foundation.md) extends the relay
 to typed assessment requests and matching request diagnostics. Live cutover remains disabled.
-The terminal-only descriptions below record the original 6.3 scope and validation.
+[Milestone 6.5](fraud-result-consumer.md) adds Kafka-origin sanitized result diagnostics
+and null-ID-safe DLQ keys. The terminal-only descriptions below record the original 6.3
+scope and validation.
 
 Milestone 6.3 implements **terminal-event publication**, not asynchronous payment
 execution. Transfers and simulated administrator funding keep their existing synchronous
@@ -132,7 +134,7 @@ If PostgreSQL is unavailable after sending, the claim/attempt already persists a
 expiry permits recovery. A process crash likewise needs no explicit unlock. An expired
 owner cannot renew or acknowledge after takeover. Logs contain IDs/allowlisted codes,
 not event bodies or exception text. Backlog warnings occur at ten attempts or five minutes
-of event age; production metrics, external alerting and backlog admission controls remain 6.6 work.
+of event age. Milestone 6.6 adds bounded metrics; external alerting and backlog admission controls remain future work.
 
 Invalid contracts, serialization failures and broker record-too-large rejections are
 quarantined without changing payments. The same transaction records one sanitized
@@ -150,10 +152,11 @@ ORDER BY created_at, id LIMIT 100;
 SELECT delivery_state, count(*) FROM message_quarantine GROUP BY delivery_state;
 ```
 
-There is no redrive/admin API, archive policy or audited replay tool yet. Do not reset
-published_at, delete receipts/history or mutate payloads as a recovery shortcut. Quarantined
-streams need a future reviewed/audited resolution path; stopping the relay does not stop
-funding/transfers. Broker disk loss on local RF=1 is not solved by this milestone.
+Milestone 6.6 adds [audited application-service redrive](event-pipeline-operations.md),
+without a public redrive/admin API or archive policy. Do not reset published_at, delete
+receipts/history or mutate payloads as a recovery shortcut. Quarantined streams reopen
+only through the validated audited operation. Stopping the relay does not stop default
+synchronous funding/transfers. Broker disk loss on local RF=1 is not solved by this milestone.
 
 ## Tests and scope
 
@@ -190,8 +193,16 @@ Testcontainers resources and per-test schemas are disposable; development servic
 were not used. Markdown formatting, local-link targets and diff whitespace were checked.
 Frontend/browser suites were not rerun because no frontend/API/payment behavior changed.
 
-Remaining limitations: no fraud execution/consumers/inboxes, request events, published-event
+Historical limitations at 6.3 completion: no fraud execution/consumers/inboxes, request events, published-event
 redrive, archive cleanup, secure multi-broker deployment, external alerting or production
 load/failover qualification. The relay is serial within each process, with bounded turns
 but not a fixed wall-clock batch deadline; scale-out uses safe metadata claims. Frontend
 contracts and financial behavior are unchanged.
+
+## Milestone 6.6 operational extension
+
+[Observability and redrive](event-pipeline-operations.md) adds protected Prometheus/health,
+bounded pipeline metrics and V7 audited replay through the same relay. Acknowledged
+replays retain their first `published_at`; current queue eligibility uses delivery state.
+The immutable event ID/bytes, sequencing, lease fencing and retry counters remain intact.
+No automatic DLQ replay or asynchronous admission is enabled.
