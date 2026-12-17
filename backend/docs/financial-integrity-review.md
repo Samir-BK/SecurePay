@@ -1,5 +1,8 @@
 # Milestone 4.7: financial integrity and end-to-end review
 
+This is the historical Phase 4 record. See the [Milestone 6.7 event-driven review](event-driven-financial-integrity-review.md)
+for current HTTP/Kafka/ledger verification and its separate limits.
+
 Review date: 2026-12-15. This is a review of the simulated platform, not certification
 for operating a real financial service. No Kafka, fraud detection, or frontend was added.
 
