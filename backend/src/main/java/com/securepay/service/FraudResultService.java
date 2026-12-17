@@ -20,12 +20,18 @@ public class FraudResultService {
     private final LedgerPostingService posting;
     private final FraudResultValidator validator;
     private final TransactionTemplate tx;
+    private PipelineTelemetry telemetry=PipelineTelemetry.noop();
     public FraudResultService(FraudInboxRepository inbox,LedgerPostingService posting,FraudResultValidator validator,
             PlatformTransactionManager transactions) {
         this.inbox=inbox;this.posting=posting;this.validator=validator;
         tx=new TransactionTemplate(transactions);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);tx.setTimeout(10);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public FraudResultService(FraudInboxRepository inbox,LedgerPostingService posting,FraudResultValidator validator,
+            PlatformTransactionManager transactions,PipelineTelemetry telemetry) {
+        this(inbox,posting,validator,transactions);this.telemetry=telemetry;
     }
     public String processOnce(ConsumerRecord<String,byte[]> record) {
         byte[] hash=hash(record.value());
@@ -35,6 +41,14 @@ public class FraudResultService {
         return tx.execute(status -> apply(record,event,hash,null,false,false));
     }
     public String handle(ConsumerRecord<String,byte[]> record) {
+        long start=System.nanoTime();telemetry.signal(PipelineTelemetry.Path.CONSUMER,PipelineTelemetry.Outcome.ATTEMPT);
+        try {
+            String outcome=handleInternal(record);telemetry.consumerOutcome(outcome);return outcome;
+        } catch(RuntimeException failure) {
+            telemetry.signal(PipelineTelemetry.Path.CONSUMER,PipelineTelemetry.Outcome.FAILED);throw failure;
+        } finally { telemetry.latency(PipelineTelemetry.Path.CONSUMER,start); }
+    }
+    private String handleInternal(ConsumerRecord<String,byte[]> record) {
         byte[] hash=hash(record.value());
         FraudResultEvent event;
         try { event=validator.validate(record.topic(),record.key(),record.value()); }
@@ -42,7 +56,9 @@ public class FraudResultService {
         for (int attempt=1;;attempt++) {
             try { return tx.execute(status -> apply(record,event,hash,null,false,false)); }
             catch (DataAccessException | TransactionException | IllegalStateException failure) {
-                if (attempt<3 && retryable(failure)) continue;
+                if (attempt<3 && retryable(failure)) {
+                    telemetry.signal(PipelineTelemetry.Path.RETRY,PipelineTelemetry.Outcome.ATTEMPT);continue;
+                }
                 // The failed business transaction is already rolled back. If this also fails, do NOT acknowledge Kafka.
                 return tx.execute(status -> apply(record,event,hash,null,true,invariant(failure)));
             }
@@ -66,7 +82,9 @@ public class FraudResultService {
             if (retry.exhausted()) {
                 inbox.failRetry(retry,false);inbox.finish(event.eventId(),"DEFERRED");return "DEFERRED";
             }
-        } else if (!receipt.outcome().equals("PROCESSING")) return receipt.outcome();
+        } else if (!receipt.outcome().equals("PROCESSING")) {
+            telemetry.committed(PipelineTelemetry.Path.CONSUMER,PipelineTelemetry.Outcome.DUPLICATE);return receipt.outcome();
+        }
         if (!known || snapshot.isEmpty()) return reject(record,event,hash,retry,"CORRELATION_MISMATCH");
         Snapshot s=snapshot.orElseThrow();
         if (event.generation()!=s.generation() || !event.requestEventId().equals(s.request())
@@ -110,16 +128,32 @@ public class FraudResultService {
         }
         return finish(event,outcome,retry);
     }
+    /** Joins the audited redrive transaction; normal validation, correlation and DB fraud gate still apply. */
+    @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public String processRedrive(ConsumerRecord<String,byte[]> record) {
+        var event=validator.validate(record.topic(),record.key(),record.value());
+        return apply(record,event,hash(record.value()),null,false,false);
+    }
     private String reject(ConsumerRecord<String,byte[]> record,FraudResultEvent event,byte[] hash,Retry retry,String reason) {
         inbox.quarantine(record,hash,event,reason);return finish(event,"QUARANTINED",retry);
     }
     private String finish(FraudResultEvent event,String outcome,Retry retry) {
-        inbox.finish(event.eventId(),outcome);if (retry!=null) inbox.completeRetry(retry);return outcome;
+        inbox.finish(event.eventId(),outcome);
+        if (retry!=null) {
+            inbox.completeRetry(retry);telemetry.committed(PipelineTelemetry.Path.RETRY,PipelineTelemetry.Outcome.valueOf(outcome));
+        }
+        return outcome;
     }
     public boolean retryOne() {
+        long start=System.nanoTime();
+        try { return retryOneInternal(); }
+        finally { telemetry.latency(PipelineTelemetry.Path.RETRY,start); }
+    }
+    private boolean retryOneInternal() {
         var claim=tx.execute(status -> inbox.claimRetry(Duration.ofSeconds(30)));
         if (claim.isEmpty()) return false;
         Retry retry=claim.orElseThrow();
+        telemetry.signal(PipelineTelemetry.Path.RETRY,PipelineTelemetry.Outcome.ATTEMPT);
         // Quarantine must retain the original Kafka coordinates, not synthetic retry-topic offsets.
         final var source=inbox.retrySource(retry);
         try {
@@ -127,7 +161,9 @@ public class FraudResultService {
             for (int attempt=1;;attempt++) {
                 try { tx.execute(status -> apply(source,event,hash,retry,false,false));break; }
                 catch (DataAccessException | TransactionException | IllegalStateException failure) {
-                    if (attempt<3 && retryable(failure)) continue;
+                    if (attempt<3 && retryable(failure)) {
+                        telemetry.signal(PipelineTelemetry.Path.RETRY,PipelineTelemetry.Outcome.ATTEMPT);continue;
+                    }
                     tx.execute(status -> { posting.lockAssessedTransfer(retry.paymentId());
                         if (inbox.ownRetry(retry)) inbox.failRetry(retry,invariant(failure));return null; });break;
                 }
