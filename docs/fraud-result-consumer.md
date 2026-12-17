@@ -1,5 +1,10 @@
 # Fraud-result consumer — Milestone 6.5
 
+**Current Phase 6 checkpoint:** Phase 6 completion includes 6.6 observability/audited repair and 6.7 real HTTP/Kafka/
+PostgreSQL verification. See [completion](phase-6-completion.md), [operations](event-pipeline-operations.md)
+and [financial evidence](../backend/docs/event-driven-financial-integrity-review.md).
+The consumer/admission defaults remain off; test results do not represent a real scorer.
+
 Milestone 6.5 adds an opt-in Kafka result consumer, strict validation, transactional inbox,
 immutable decision binding and bounded durable posting retries. It does not enable
 asynchronous admission, change the database execution mode, install a scorer, seed policies
