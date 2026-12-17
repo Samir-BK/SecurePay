@@ -2,7 +2,7 @@
 
 ## Current checkpoint
 
-As of **2026-12-17**, Phases 1–5 are implemented within their agreed educational scope. Source/document review confirms that `main` at **a55d6f0** includes the frontend implementation (PR #1) and Phase 5 finalization documentation (PR #2). This documentation review started on main with only AGENTS.md and PLAN.md untracked; it does not start Phase 6 or authorize application changes. Inspect branch, working tree and repository contents again before future implementation.
+As of **2026-12-17**, Phases 1–5 are implemented within their agreed educational scope. `main` at **a55d6f0** includes the frontend implementation (PR #1) and finalization documentation (PR #2); the verified documentation baseline was committed as **410eceb**. Milestones 6.1 design and 6.2 Kafka foundation are delivered on `feature/event-driven-payments`. The user authorized 6.2 against the [event-driven proposal](docs/event-driven-architecture.md); publisher/consumer implementation and asynchronous transfer cutover remain separate later approvals. Inspect branch and working tree again before later implementation.
 
 The baseline below was checked against current source, dependency manifests/lockfile, migrations, controllers, test definitions and existing reports. Historical full-stack results are distinguished from checks rerun during this review. See [AGENTS.md](AGENTS.md), [root setup](README.md), [the frontend guide](frontend/README.md) and [the Phase 5 completion report](frontend/docs/phase-5-completion.md).
 
@@ -15,18 +15,18 @@ The baseline below was checked against current source, dependency manifests/lock
 | 3     | Bank accounts and balances             | Complete                                                                                    |
 | 4     | Payment engine and double-entry ledger | Complete                                                                                    |
 | 5     | Frontend development                   | Complete within documented scope; manual accessibility and production-hardening gaps remain |
-| 6     | Kafka and event-driven architecture    | Next; proposed milestones await user approval                                               |
+| 6     | Kafka and event-driven architecture    | 6.1 design and 6.2 infrastructure delivered; no event processing or async cutover           |
 | 7     | AI/ML fraud detection                  | Planned                                                                                     |
 | 8     | Fraud review and audit management      | Planned                                                                                     |
 | 9     | Security hardening and DevOps          | Planned                                                                                     |
 | 10    | Deployment and project finalization    | Planned                                                                                     |
 
-Five of ten phases complete (phase count, not effort estimate). No Phase 6 milestone is complete or underway through this review.
+Five of ten phases complete (phase count, not effort estimate). Phase 6 is partially implemented: design plus local Kafka/client/topic foundation only; synchronous payment behavior remains unchanged.
 
 ## Verified architecture and dependencies
 
-- Implemented code lives in backend/ and frontend/. Existing ai-service/, ml/, infrastructure/, root docs/, root tests/, .github/workflows/ and the backend event/ folder are empty filesystem scaffolding, without tracked implementation/workflows. These untracked empty scaffolds may be absent from a fresh clone. Python is currently used for isolated test orchestration, not a fraud inference service.
-- Backend: Java 21 target, Spring Boot 4.2.0, Maven wrapper distribution 3.10.3, Spring Security/JWT, Spring Data JPA, Flyway and PostgreSQL 17. Compose currently starts PostgreSQL only. Existing packages are controller, service, repository, entity, dto/request, dto/response, mapper, security, config, exception and enums. Continue package-by-layer and manual DTO mappers.
+- Implemented code lives in backend/ and frontend/. Existing ai-service/, ml/, infrastructure/, root tests/, .github/workflows/ and the backend event/ folder are empty filesystem scaffolding, without tracked implementation/workflows. These untracked empty scaffolds may be absent from a fresh clone. Root docs/ now contains the proposed event-driven architecture. Python is currently used for isolated test orchestration, not a fraud inference service.
+- Backend: Java 21 target, Spring Boot 4.2.0, Maven wrapper distribution 3.10.3, Spring Security/JWT, Spring Data JPA, Flyway and PostgreSQL 17. Compose supplies PostgreSQL and a pinned Kafka 4.4.0 KRaft broker. Spring Boot manages Spring Kafka 4.2.0/Kafka clients 4.4.0; Testcontainers is 2.0.5. See [Kafka setup](docs/kafka-local-setup.md). Existing packages are controller, service, repository, entity, dto/request, dto/response, mapper, security, config, exception and enums. Continue package-by-layer and manual DTO mappers.
 - Resolved frontend baseline: React 19.3.1, TypeScript 6.0.3, Vite 8.4.4, MUI/Icons 9.6.0, React Router 7.18.7, Axios 1.22.0, TanStack Query 5.108.7, React Hook Form 7.93.0, Zod 4.6.7 and lossless-json 4.3.4. Preferred Node is 24.21.0. Test tools include Vitest 5.1.2, React Testing Library 16.3.3, Playwright 1.66.0 and axe 4.14.1. Manifests/lockfile remain authoritative when versions change.
 - Flyway V1 creates users, V2 creates bank_accounts, and V3 creates payments, ledger_accounts, ledger_journals, ledger_entries and outbox_events, with zero-balance ledger backfill. Applied migrations are immutable; future changes use forward migrations.
 
@@ -42,7 +42,7 @@ Five of ten phases complete (phase count, not effort estimate). No Phase 6 miles
 
 Acceptance commits a durable PENDING intent independently of posting. It does not currently create a payment-request event. Synchronous posting takes payment, ordered shared-user and ordered account locks; transfer acceptance also orders shared account locks before FK checks. Completion atomically updates balances, a matching balanced two-entry journal, payment status and PaymentCompleted.v1. Durable rejection records REJECTED and PaymentRejected.v1 without financial postings. Infrastructure rollback leaves a recoverable intent; authenticated retries preserve the original key/payload and posting retries are bounded.
 
-Outbox rows have stable event UUIDs, payment/aggregate version, event type, JSONB payload, created_at, published_at and attempts. Event content is immutable and (payment_id, aggregate_version) is unique. An unpublished-row repository query exists, but no publisher, Kafka acknowledgement/retry/claim mechanism, broker/topic configuration or consumer is implemented. Current payment statuses are PENDING, COMPLETED and REJECTED only. Fraud/review states and request/result events are future design work.
+Outbox rows have stable event UUIDs, payment/aggregate version, event type, JSONB payload, created_at, published_at and attempts. Event content is immutable and (payment_id, aggregate_version) is unique. An unpublished-row repository query exists, but no publisher, application acknowledgement/retry/claim mechanism or business consumer is implemented. Milestone 6.2 adds optional broker/client configuration and six explicit topic definitions; it does not publish existing outbox rows. Current payment statuses are PENDING, COMPLETED and REJECTED only. Fraud/review states and request/result events are future design work.
 
 ### Validation evidence
 
@@ -54,7 +54,7 @@ Final recorded entry bundle: **576.688 → 489.473 kB** (approximately 15.12% sm
 
 The browser suite defines five shared projects (Chromium, Firefox, WebKit desktop; Chromium touch phone; WebKit touch tablet), with eleven shared scenarios each, plus a Chromium native-check project for actual 200%/400% tab zoom and real server JWT expiry: 57 checks. Rendered axe includes contrast. Physical-device, screen-reader and other documented manual checks remain incomplete; no WCAG certification or production-readiness claim is made.
 
-**Checks rerun during this documentation review (2026-12-17):** `./mvnw test` in backend passed **298 tests**, with zero failures/errors/skips; `npm test` in frontend passed **312 tests** across 22 files. Root Markdown formatting, local documentation targets and the final documentation-only diff were checked. The separate 5-test frontend real-HTTP suite, 57-check Playwright matrix, production build and 143-payment full-stack reconciliation remain last recorded Phase 5 results, not fresh runs in this documentation-only task.
+**Checks from the earlier root-document verification (2026-12-17), not a new 6.1 runtime test run:** `./mvnw test` in backend passed **298 tests**, with zero failures/errors/skips; `npm test` in frontend passed **312 tests** across 22 files. Root Markdown formatting, local documentation targets and the final documentation-only diff were checked. The separate 5-test frontend real-HTTP suite, 57-check Playwright matrix, production build and 143-payment full-stack reconciliation remain last recorded Phase 5 results, not fresh runs in this documentation-only task.
 
 ### Existing API surface
 
@@ -79,10 +79,10 @@ Actor identity comes only from the JWT, with current database eligibility/role c
 
 Payment/transaction pages default to 20, cap at 100 and order by createdAt then UUID descending. Payment history includes lifecycle outcomes; transaction history contains only committed financial postings. No counterparty/admin account lookup or search, account-status modification, refresh-token or fraud-review endpoint is implemented.
 
-## Phase 6 — proposed milestones (await user approval)
+## Phase 6 — milestones and approval boundaries
 
-- [ ] 6.1 Architecture and event contract design: inspect existing outbox schema, define event types, versioning, keys, ordering, retry/DLQ policy, consumer deduplication and migration strategy.
-- [ ] 6.2 Local Kafka infrastructure and Spring configuration: choose compatible Kafka/KRaft setup, health checks, topics, environment configuration and isolated test infrastructure.
+- [x] 6.1 Architecture and event contract design: inspect existing outbox schema, define event types, versioning, keys, ordering, retry/DLQ policy, consumer deduplication and migration strategy. **Design delivered:** [docs/event-driven-architecture.md](docs/event-driven-architecture.md); used for authorized 6.2 foundation work, with later execution/cutover gates preserved.
+- [x] 6.2 Local Kafka infrastructure and Spring configuration: pinned Kafka 4.4.0 KRaft, persistent volume, health check, host/container listeners; Boot-managed Kafka dependencies, opt-in topic provisioning, safe client defaults, validated topic settings and isolated tests. Payment services/API/migrations unchanged. See [setup and validation](docs/kafka-local-setup.md).
 - [ ] 6.3 Reliable transactional outbox publisher: bounded batches, concurrent claim strategy, broker acknowledgement, retry/backoff, crash recovery and duplicate-publication tests.
 - [ ] 6.4 Payment-request event and asynchronous lifecycle preparation: define durable acceptance and fraud-assessment handoff; preserve current behavior until a safe cutover is approved.
 - [ ] 6.5 Fraud-result consumer foundation: versioned contracts, durable deduplication, validation, stale/duplicate result handling and safe state transitions. Use test fixtures only; no fake production fraud approval.
@@ -90,7 +90,18 @@ Payment/transaction pages default to 20, cap at 100 and order by createdAt then 
 - [ ] 6.7 Integration and financial integrity tests: real Kafka and PostgreSQL, replay, concurrency, crash windows, authorization and ledger reconciliation.
 - [ ] 6.8 Documentation and phase review: event diagrams, operational instructions, test evidence, limitations and branch readiness. Git operations separate.
 
-Do not treat this proposed breakdown as authorization to implement all milestones at once. Agree on the asynchronous cutover before changing transfer semantics. Existing terminal outbox events and future request events must coexist safely with current uniqueness, immutability and payment/journal constraints; new state/schema changes require reviewed forward migrations. The exact event schema, topic names and Kafka version are not finalized. Preserve synchronous execution until an approved cutover explicitly replaces it; never run two independent posting paths.
+Do not treat this proposed breakdown as authorization to implement all milestones at once. Agree on the asynchronous cutover before changing transfer semantics. Existing terminal outbox events and future request events must coexist safely with current uniqueness, immutability and payment/journal constraints; new state/schema changes require reviewed forward migrations. Topic/schema contracts and future database/application changes are described in 6.1. Milestone 6.2 selects/tests the broker/client foundation only; event schemas at runtime, outbox publishing and assessed execution remain unimplemented. Kafka provisioning defaults to disabled; enabling it does not change payments. Preserve synchronous execution until an approved cutover explicitly replaces it; never run two independent posting paths.
+
+**6.1 design verification:** current source/contracts/constraints and primary Kafka/Spring/PostgreSQL references were reviewed. Markdown, local links and embedded JSON examples were checked. No runtime tests, Kafka resources, migrations or application changes are claimed for this design-only milestone.
+
+**6.2 verification (2026-12-17):** targeted Kafka/configuration tests passed **8/8**;
+full `./mvnw test` passed **306 tests**, zero failures/errors/skips. Managed dependencies
+resolved Spring Kafka 4.2.0 / Kafka clients 4.4.0 / Testcontainers 2.0.5. A disposable Compose
+project verified Kafka 4.4.0 healthy startup, host and container listeners and persistence
+across broker recreation; only its own resources were removed. Example Compose validation,
+Markdown formatting, local links and diff checks passed. No migrations, payment behavior,
+API contracts or frontend changed; frontend/browser suites were not rerun. No publishers,
+business listeners, runtime event schema processing or async transfer cutover are implemented.
 
 The agreed future flow remains: PENDING plus request event atomically → Kafka → Python fraud assessment → backend validates/deduplicates the result → fresh eligibility/funds checks before low-risk posting; high-risk outcomes await authorized review. Python never writes balances or ledger entries, AI failure never silently approves and there are no initial fund holds. This flow is proposed, not implemented by Phase 6 planning or this review.
 
@@ -107,7 +118,7 @@ The agreed future flow remains: PENDING plus request event atomically → Kafka 
 - Registration detail: normalized email uniqueness is enforced by PostgreSQL. AuthService checks existsByEmail before save, but a concurrent losing insert can fall through the generic DataAccessException/TransactionException 503 handler rather than the dedicated duplicate-email 409. This is a source-based error-contract/test gap, not evidence that duplicate accounts bypass the constraint; no new concurrency reproduction was performed in this review.
 - Logging detail: LoginRequest/RegisterRequest/AuthResponse are records with sensitive password/token fields and generated toString behavior. Treat raw DTO logging as a hardening risk. No production logger/System.out/console call exposing these DTOs was found; do not describe an observed credential leak without evidence.
 - Other: refresh/session design, standardized filter-level security errors, account creation idempotency, UUID-only recipient addressing/no lookup API, account pagination/quotas, offset pagination consistency, DB lock timeouts and runtime/schema role separation, reconciliation/query scaling, manual pending recovery, physical-device and screen-reader testing. A conservative missing-recovery marker has no independent support-resolution UI; do not bypass it by inventing a replacement key.
-- No real banking integration. No Kafka publisher/consumer or fraud model is implemented. No claim of production readiness or full WCAG compliance.
+- No real banking integration. No Kafka publisher/business consumer or fraud model is implemented; the optional broker/topic/client foundation is implemented. No claim of production readiness or full WCAG compliance.
 
 ## Updating this plan
 
