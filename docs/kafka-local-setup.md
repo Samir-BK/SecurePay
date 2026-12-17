@@ -1,5 +1,10 @@
 # Kafka foundation — Milestone 6.2
 
+**Current Phase 6 checkpoint:** Phase 6 is complete within its disabled-admission scope. This guide retains the 6.2
+infrastructure baseline; the full request/terminal relay, result consumer, audited recovery
+and 6.7 evidence are summarized in the [completion report](phase-6-completion.md).
+Keep asynchronous admission off; no real scorer or live cutover is supplied.
+
 **Current checkpoint:** Milestone 6.3 adds a separately enabled [terminal outbox publisher](outbox-publisher.md).
 The 6.2 scope below remains the infrastructure baseline. [Milestone 6.4](asynchronous-transfer-foundation.md)
 adds disabled async request acceptance/persistence and DB fraud gates.
