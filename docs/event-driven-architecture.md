@@ -6,10 +6,14 @@ No Kafka configuration, dependency, migration, Java/Python/frontend runtime chan
 fraud model is implemented by this document. It proposes contracts and required changes
 for later approved milestones; it does not activate asynchronous transfers.
 
-**Implementation checkpoint:** Milestone 6.2 now implements only the local Kafka,
+**Implementation checkpoint:** Milestone 6.3 adds the [terminal-event outbox relay](outbox-publisher.md),
+V4 sequencing/transport/claim metadata and durable sanitized quarantine. [Milestone 6.4](asynchronous-transfer-foundation.md) adds V5 policy/workflow/assessment persistence,
+atomic request acceptance and fraud gates behind explicit DB/application controls. Default
+execution remains synchronous; no consumer/scorer/live cutover is activated.
+Milestone 6.2 implements the local Kafka,
 client settings and opt-in topic foundation described in [Kafka setup](kafka-local-setup.md).
 The user authorized that milestone against this design. Its broker is pinned at 4.4.0,
-matching Boot-managed clients. The workflow/schema/publisher/consumer changes and transfer
+matching Boot-managed clients. The remaining workflow/schema/consumer changes and transfer
 cutover below remain future approval gates; the design itself makes no runtime changes.
 
 ## 1. Decisions for approval

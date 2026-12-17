@@ -29,8 +29,9 @@ flowchart LR
 TanStack Query manages owner-scoped reads; Axios attaches an in-memory JWT. Zod validates
 contracts, and lossless JSON plus bigint cents preserve monetary precision. Client role
 guards guide navigation; backend authentication, eligibility and ownership checks remain
-the security boundary. Outbox rows are stored, not published to Kafka. Milestone 6.2 adds optional Kafka
-infrastructure and topic provisioning; transfers and funding still execute synchronously.
+the security boundary. Outbox rows are stored atomically with payment outcomes. Milestone 6.3 adds an opt-in
+terminal-event Kafka publisher with durable retry/lease tracking. Transfers and funding
+still execute synchronously; fraud requests and asynchronous posting remain disabled.
 
 ```text
 backend/             Java package-by-layer implementation, migrations, tests and API docs
@@ -128,12 +129,29 @@ docker compose up -d --wait kafka
 Set `SECUREPAY_KAFKA_ENABLED=true` in the backend environment and restart Spring to
 explicitly provision the six proposed topics. The default is `false`, so ordinary
 backend startup and financial tests do not contact Kafka. Enabling infrastructure
-**does not enable asynchronous payments, publish outbox rows or consume fraud results**.
+**does not enable asynchronous payments or consume fraud results**. Terminal publication
+requires the separate `OUTBOX_PUBLISHER_ENABLED=true` opt-in flag.
 Kafka unavailability is nonfatal to backend startup; inspect logs and verify topics.
 
 See [Kafka setup, settings and isolated tests](docs/kafka-local-setup.md) and
-[the event-driven design](docs/event-driven-architecture.md). Local RF=1/plaintext is
+[the event-driven design](docs/event-driven-architecture.md). See the
+[outbox publisher guide](docs/outbox-publisher.md) for Milestone 6.3 migration, sequencing,
+acknowledgements, retries and recovery. Local RF=1/plaintext is
 for development only; secure replicated deployment remains future work.
+
+### Asynchronous transfer foundation (Milestone 6.4)
+
+V5 adds workflow/assessment persistence, an approved-policy catalog, atomic transfer request
+acceptance and database fraud gates. **No asynchronous cutover or automatic approval is enabled.**
+`TRANSFER_ASYNC_ENABLED=false` and database mode SYNCHRONOUS preserve current behavior.
+The flag alone cannot cut over the database; no default policy or verdict is seeded.
+
+After a separately approved, one-way database cutover and consistent node configuration,
+new transfers return 201 PENDING after atomically persisting their request; matching
+replay returns 200/current status without posting. Every gated posting must consume a
+valid low-risk assessment and pass fresh financial checks. Funding stays synchronous.
+See [async foundation and readiness requirements](docs/asynchronous-transfer-foundation.md).
+There is no fraud-result consumer or scorer yet; keep this mode disabled until ready.
 
 ## REST endpoints
 
@@ -172,7 +190,10 @@ ledger postings. Missing and non-owned customer resources return the same 404.
 
 Flyway owns schema creation; Hibernate validates mappings. Existing migrations are
 preserved: V1 creates users, V2 creates bank_accounts, and V3 adds payments,
-ledger_accounts, ledger_journals, ledger_entries, and outbox_events. V3 safely
+ledger_accounts, ledger_journals, ledger_entries, and outbox_events. V4 adds durable outbox transport, sequencing, leases and sanitized
+quarantine metadata. V5 adds fraud-policy/workflow/assessment persistence, explicit DB
+cutover control and fraud gates; default synchronous behavior is preserved. Earlier
+migrations and all financial constraints remain unchanged. V3 safely
 backfills zero-balance accounts and refuses nonzero legacy balances; those require a
 separate, explicit opening-accounting migration. New account creation provisions its customer ledger atomically.
 
@@ -204,7 +225,9 @@ Infrastructure rollback leaves a recoverable intent. REST posting failures retur
 safe 503 with payment Location/replay metadata; retry the identical request with the
 same key. If a commit acknowledgement was lost, GET the payment to determine its actual
 state. Acceptance failures before commit return 503 without a resource Location.
-Outbox events are persisted atomically but are **not published** in Phase 4.
+Outbox events were persisted without publication in Phase 4. The optional Milestone 6.3
+relay publishes terminal outcomes only, after commit, using original IDs/bytes. It never
+executes payments or creates fraud requests; delivery is at least once.
 
 ## Verification
 
@@ -235,6 +258,18 @@ Milestone 6.2 verification on 2026-12-17: `./mvnw test` passed **306 tests**, in
 8 new configuration/Kafka integration checks, with zero failures/errors/skips. An isolated
 Compose smoke verified healthy startup, host/container listeners and persisted messages
 after container recreation. See [Kafka validation](docs/kafka-local-setup.md#validation-recorded-on-2026-12-17).
+
+Milestone 6.3 verification on 2026-12-17: `./mvnw clean test` passed **360 tests**,
+zero failures/errors/skips, including 54 new outbox checks and the unchanged financial
+regressions. Historical V3 upgrade, Kafka publication/failure/recovery, concurrent claims,
+lease fencing and duplicate delivery after acknowledgement-tracking failure passed.
+See [publisher validation](docs/outbox-publisher.md#validation-recorded-on-2026-12-17).
+
+Milestone 6.4 verification on 2026-12-17: `./mvnw clean test` passed **386 tests**,
+zero failures/errors/skips. The 26 additions cover async configuration, atomic acceptance,
+idempotency, exact request publication, fraud gates, direct SQL bypass, expiry, concurrent
+approved spending and approval/posting rollback. Default funding/transfers, the financial
+HTTP smoke and earlier publisher regressions also passed. V1–V4 remain unchanged.
 
 ### Frontend and browser verification
 
@@ -268,6 +303,8 @@ for final counts, performance/accessibility evidence, branch review and limitati
 
 ## Documentation and technical debt
 
+- [Async transfer foundation and cutover boundary](docs/asynchronous-transfer-foundation.md)
+- [Transactional outbox publisher](docs/outbox-publisher.md)
 - [Frontend setup and architecture](frontend/README.md)
 - [Phase 5 completion report](frontend/docs/phase-5-completion.md)
 - [Browser and financial integration review](frontend/docs/milestone-5.9-review.md)
@@ -287,8 +324,10 @@ modification APIs and public admin provisioning are not implemented.
 
 ## Future phases — not implemented
 
-- **Kafka/event streaming:** Milestone 6.2 infrastructure is implemented; outbox publishing,
-  asynchronous transfer cutover, delivery monitoring and consumer deduplication remain future work.
+- **Kafka/event streaming:** infrastructure and the opt-in terminal outbox publisher are
+  implemented, together with the disabled-by-default async acceptance/fraud-gate foundation.
+  Active assessed execution, consumer deduplication,
+  production monitoring and audited redrive remain future work.
 - **Fraud detection:** Python/Scikit-learn models, decision workflow and MLflow/MLOps.
 
 The remaining event processing and fraud capabilities are roadmap items, not completed functionality. The implemented frontend

@@ -1,9 +1,14 @@
 # Kafka foundation — Milestone 6.2
 
-This milestone supplies infrastructure/configuration only. Payment services, REST
+**Current checkpoint:** Milestone 6.3 adds a separately enabled [terminal outbox publisher](outbox-publisher.md).
+The 6.2 scope below remains the infrastructure baseline. [Milestone 6.4](asynchronous-transfer-foundation.md)
+adds disabled async request acceptance/persistence and DB fraud gates; fraud consumers,
+scoring and live asynchronous cutover remain absent.
+
+Milestone 6.2 supplies infrastructure/configuration only. Payment services, REST
 contracts, Flyway V1/V2/V3, ledger guarantees, synchronous transfers and simulated
-funding are unchanged. There are no publishers, business listeners, inboxes, fraud
-models or asynchronous cutover. See [the approved direction](event-driven-architecture.md).
+funding are unchanged. There were no publishers in 6.2. The current 6.3 publisher is separately opt-in; business
+listeners, inboxes, fraud models and asynchronous cutover remain absent. See [the approved direction](event-driven-architecture.md).
 
 ## Versions and local topology
 
@@ -94,7 +99,8 @@ The producer uses string keys, exact byte-array values, `acks=all`, idempotence,
 max in-flight=1, delivery timeout 20 seconds, request timeout 10 seconds and bounded
 metadata blocking 10 seconds. Its 128 KiB request limit allows framing around the future
 64 KiB application-value cap. No JSON/JPA serialization or type headers are used.
-The future publisher must still validate schemas/size and use persisted original bytes.
+The 6.3 publisher now validates terminal schemas/size and sends persisted original bytes;
+request/result validation and consumers remain future work.
 
 The consumer uses string keys/raw bytes, group `securepay-fraud-results-v1`, no auto
 commit or auto creation, earliest offset reset, read-committed isolation, one record per
@@ -114,8 +120,8 @@ not certify Kafka connectivity. Use Compose health and explicit topic inspection
 
 `docker compose stop kafka` preserves storage. `docker compose up -d kafka` starts it
 again; recreating the container also reuses its named volume. Do not use `down -v` on
-your development project: it would delete PostgreSQL and Kafka data. There is no payment
-outbox publisher or consumer to recover from outages yet.
+your development project: it would delete PostgreSQL and Kafka data. When the 6.3 relay is enabled, its durable retries/leases recover terminal publication
+without posting money. No financial consumer exists; see its operating guide.
 
 ## Tests
 
@@ -164,7 +170,8 @@ This does not validate multi-broker failover, deployment security or application
 
 ## Scope and next work
 
-Outbox publication/leases, event schemas at runtime, consumer deduplication, durable
-retries/quarantine, assessed transfer execution and observability remain later milestones.
+Milestone 6.3 implements terminal publication/leases, strict terminal validation and durable
+relay retries/quarantine. Request schemas, consumer deduplication, assessed transfer
+execution and full operational observability remain later milestones.
 The design requires a real approved assessor before async cutover. No fallback or fake
 production approval is enabled by `SECUREPAY_KAFKA_ENABLED`.

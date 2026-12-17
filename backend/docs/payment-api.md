@@ -6,14 +6,14 @@ Current database eligibility is checked in addition to JWT role authorization.
 
 ## Routes
 
-| Method | Route | Permission / visibility |
-| --- | --- | --- |
-| POST | `/api/payments/transfers` | Active CUSTOMER; must own source account |
-| GET | `/api/payments/{id}` | Active CUSTOMER owning source or destination account |
-| GET | `/api/payments` | Same ownership scope, including inbound funding |
-| GET | `/api/accounts/{id}/transactions` | Active CUSTOMER owning this account |
-| POST | `/api/admin/payments/funding` | Active ADMIN; simulated EUR funding only |
-| GET | `/api/admin/payments/{id}` | Active ADMIN; may inspect any payment |
+| Method | Route                             | Permission / visibility                              |
+| ------ | --------------------------------- | ---------------------------------------------------- |
+| POST   | `/api/payments/transfers`         | Active CUSTOMER; must own source account             |
+| GET    | `/api/payments/{id}`              | Active CUSTOMER owning source or destination account |
+| GET    | `/api/payments`                   | Same ownership scope, including inbound funding      |
+| GET    | `/api/accounts/{id}/transactions` | Active CUSTOMER owning this account                  |
+| POST   | `/api/admin/payments/funding`     | Active ADMIN; simulated EUR funding only             |
+| GET    | `/api/admin/payments/{id}`        | Active ADMIN; may inspect any payment                |
 
 Transfer body:
 
@@ -71,7 +71,7 @@ Client-supplied sort or actor parameters do not alter this policy.
 Responses use a stable page envelope:
 
 ```json
-{"content": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0}
+{ "content": [], "page": 0, "size": 20, "totalElements": 0, "totalPages": 0 }
 ```
 
 Transaction history comes exclusively from completed payments' customer ledger
@@ -113,3 +113,23 @@ skips**, including MockMvc/PostgreSQL cases and a real TCP HTTP smoke. See the
 debt. Deployment role separation, fingerprint compatibility, recovery automation and
 scaling of reconciliation/offset counts remain outstanding. Kafka publishing, fraud
 detection and frontend functionality are future phases, not implemented API features.
+
+## Milestone 6.3 checkpoint
+
+The API and synchronous payment execution above remain unchanged. V4 and the separately
+enabled terminal outbox relay add post-commit Kafka delivery, sequencing, leased claims,
+retry/failure tracking and sanitized diagnostics. They do not enable fraud requests,
+asynchronous transfers or a new financial consumer. Publication failures do not undo
+completed payments. See the [outbox operating guide](../../docs/outbox-publisher.md).
+The Phase 4 counts and future-scope statements above are historical; current backend
+verification is 360 passing tests on 2026-12-17, including the financial HTTP smoke.
+
+## Milestone 6.4 checkpoint
+
+Default transfer and funding behavior remains synchronous. The disabled async acceptance
+foundation preserves DTOs, endpoints and idempotency metadata: after an explicitly approved
+DB cutover and matching node configuration, new transfers return 201 PENDING and matching
+replays return 200/current state without posting. Approval, eligibility and funds must be
+rechecked before gated posting; funding stays synchronous. No consumer/scorer or live
+cutover is enabled. See [async foundation](../../docs/asynchronous-transfer-foundation.md).
+Verification on 2026-12-17: 386 passing backend tests, zero failures/errors/skips.
