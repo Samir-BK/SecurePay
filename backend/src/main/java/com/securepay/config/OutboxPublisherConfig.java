@@ -36,7 +36,7 @@ public class OutboxPublisherConfig {
 
     @Bean
     OutboxPublisher outboxPublisher(OutboxRelayRepository repository, KafkaTemplate<String,byte[]> kafka,
-            OutboxPublisherProperties settings, ScheduledExecutorService outboxHeartbeats, Environment environment) {
+            OutboxPublisherProperties settings, ScheduledExecutorService outboxHeartbeats, Environment environment, com.securepay.service.PipelineTelemetry telemetry) {
         if (!environment.getProperty("securepay.kafka.enabled",Boolean.class,false))
             throw new IllegalArgumentException("Outbox publishing requires Kafka infrastructure enabled");
         Map<String,Object> producer=kafka.getProducerFactory().getConfigurationProperties();
@@ -62,6 +62,6 @@ public class OutboxPublisherConfig {
                 || blocking<=0 || blocking>=settings.leaseDuration().toMillis())
             throw new IllegalArgumentException("Outbox acknowledgement/delivery timeouts must fit the renewable lease");
         return new OutboxPublisher(repository,new KafkaOutboxEventSender(kafka,settings.acknowledgementTimeout()),
-                new TerminalEventValidator(),settings,outboxHeartbeats,Clock.systemUTC());
+                new TerminalEventValidator(),settings,outboxHeartbeats,Clock.systemUTC(),telemetry);
     }
 }
