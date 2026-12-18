@@ -21,15 +21,16 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
-.pytest_cache/
-.ipynb_checkpoints/
 
-# Machine learning
+# ML datasets and generated artifacts
+ml/data/raw/
+ml/data/processed/
+ml/artifacts/
 mlruns/
 mlartifacts/
-*.pkl
-*.joblib
-*.onnx
+.ipynb_checkpoints/
+__pycache__/
+.pytest_cache/
 
 # IDE
 .idea/
