@@ -30,13 +30,23 @@ public final class FraudResultValidator {
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
             JsonNode root=json.readTree(text);
             fields(root,ROOT);
-            check(number(root,"schemaVersion")==1 && number(root,"aggregateVersion")==1 && number(root,"sequence")==1,"UNSUPPORTED_SCHEMA");
-            check(text(root,"eventType").equals("FraudAssessmentCompleted.v1")
+            long schema=number(root,"schemaVersion");
+            check((schema==1 || schema==2) && number(root,"aggregateVersion")==1 && number(root,"sequence")==1,"UNSUPPORTED_SCHEMA");
+            check(text(root,"eventType").equals("FraudAssessmentCompleted.v"+schema)
                     && text(root,"producer").equals("securepay-fraud") && text(root,"aggregateType").equals("FRAUD_ASSESSMENT"),"UNSUPPORTED_SCHEMA");
             String time=text(root,"occurredAt"); check(time.endsWith("Z"),"UNSUPPORTED_SCHEMA"); Instant.parse(time);
             UUID payment=uuid(root,"paymentId");
             check(payment.toString().equals(key) && uuid(root,"correlationId").equals(payment),"CORRELATION_MISMATCH");
-            JsonNode payload=root.get("payload"); fields(payload,PAYLOAD);
+            JsonNode payload=root.get("payload");
+            var payloadFields=new HashSet<>(PAYLOAD);
+            if (schema==2) payloadFields.add("threshold");
+            fields(payload,payloadFields);
+            BigDecimal threshold=null;
+            if (schema==2) {
+                String value=text(payload,"threshold");
+                check(value.matches("(0\\.[0-9]{6}|1\\.000000)"),"UNSUPPORTED_SCHEMA");
+                threshold=new BigDecimal(value);
+            }
             UUID assessment=uuid(payload,"assessmentId");
             check(uuid(root,"aggregateId").equals(assessment),"CORRELATION_MISMATCH");
             long generation=number(payload,"assessmentGeneration"),version=number(payload,"acceptedPaymentVersion");
@@ -53,6 +63,8 @@ public final class FraudResultValidator {
             } else {
                 check(error==null && model!=null && score!=null && score.matches("(0\\.[0-9]{6}|1\\.000000)"),"UNSUPPORTED_SCHEMA");
             }
+            if (schema==2 && outcome==AssessmentOutcome.LOW_RISK)
+                check(new BigDecimal(score).compareTo(threshold)<0,"UNSUPPORTED_SCHEMA");
             JsonNode codes=payload.get("reasonCodes"); check(codes.isArray() && codes.size()<=10,"UNSUPPORTED_SCHEMA");
             var reasonCodes=new ArrayList<String>();
             for (JsonNode code : codes) {
@@ -61,7 +73,7 @@ public final class FraudResultValidator {
             }
             return new FraudResultEvent(uuid(root,"eventId"),payment,assessment,uuid(root,"causationId"),(int)generation,
                     hash(text(payload,"requestFingerprint")),version,policy,model,modelDigest,outcome,
-                    score==null ? null : new BigDecimal(score),reasonCodes,error);
+                    score==null ? null : new BigDecimal(score),reasonCodes,error,(int)schema,threshold);
         } catch (InvalidFraudEventException invalid) { throw invalid; }
         catch (Exception invalid) { throw new InvalidFraudEventException("INVALID_JSON"); }
     }
