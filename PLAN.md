@@ -11,11 +11,52 @@ The current `feature/ml-fraud-detection` work adds the reusable offline training
 Phase 7 is in progress, not complete. The inference foundation loads an explicitly pinned,
 trusted calibrated Random Forest once at startup and exposes health/readiness only.
 There is no Python Kafka integration or public prediction API, and asynchronous admission
-remains disabled. Fresh foundation validation: **99 pytest tests passed without warnings**;
+remains disabled. Prior inference-foundation validation (before 7.9.1): **99 pytest tests passed without warnings**;
 a disposable localhost HTTP smoke test loaded the existing verified model, returned 200
 for health/readiness and 404 for prediction/docs, and exercised internal low-risk/review
 outcomes. Existing notebooks/model artifacts were verified unchanged. Backend/frontend
 regression suites were not rerun for this isolated Python addition.
+
+## Milestone 7.9.1 — Kafka event contracts and backend balance snapshots
+
+Implemented on `feature/ml-fraud-detection`; Phase 7 remains in progress. See the
+[final JSON contracts and migration guide](docs/payment-fraud-event-contracts.md).
+
+- Forward-only V8 adds immutable sender/recipient acceptance balance snapshots and a
+  request schema version to assessments, plus the echoed result threshold. It captures
+  both balances under shared account locks in PostgreSQL UUID order inside the existing
+  acceptance transaction. Payment/workflow/assessment/request outbox commit atomically.
+- New `PaymentRequested.v2` and `FraudAssessmentCompleted.v2` contracts retain existing
+  topic names and payment keys. Exact monetary strings, request/assessment correlation,
+  model identity and probability/threshold strings are validated in Java and Pydantic.
+  Shared JSON fixtures exercise both implementations. At the six-decimal wire boundary,
+  probability encoding rounds conservatively upward; threshold equality requires review.
+- Existing v1 event UUIDs, bytes, payloads and transport history remain unchanged.
+  Missing balances remain NULL, never defaulted/backfilled. Python explicitly rejects
+  v1/unknown versions; Java retains historical parsing/transport but blocks new automatic
+  posting from snapshot-less legacy requests. Legacy reassessment remains future work.
+- Confirmed gaps fixed: prediction outside the trained `amount <= sender_balance`
+  domain could previously receive LOW_RISK; the backend permitted threshold equality.
+  Predictor, consumer and DB gates now prevent those approvals. Request validation also
+  rejects trailing JSON. V1–V7, public HTTP contracts, funding, Docker and default
+  admission/consumer/publisher settings are unchanged. No policy/verdict is seeded.
+- **Final fresh verification:** Java 21 full `./mvnw clean test` (offline with a task-local
+  Maven cache) passed **532 tests in 42 classes**, zero failures/errors/skips. Earlier
+  targeted contract/upgrade/PostgreSQL/Kafka execution passed 125 tests before final
+  coverage additions. Python 3.12 `python -m pytest -q` from `ai-service/` passed
+  **187 tests**, without warnings. V7→V8 preserves historical request IDs/bytes; tests
+  cover exact/max snapshots, stable replay after balance changes, concurrent funding
+  exclusion, atomic rollback, schema/threshold conflicts, eligibility and existing
+  HTTP/Kafka/ledger reconciliation. Notebooks/model artifacts were verified unchanged.
+- Documentation formatting, local links, embedded JSON/shared fixture equality, source
+  scope, secret/path patterns and Git diff checks passed. Frontend/browser and ML training
+  suites were not rerun: their source/artifacts and public APIs were unchanged.
+
+Asynchronous admission remains disabled. No Python Kafka consumer/producer, durable
+risk-service result store, reassessment generation advancement, review release or live
+cutover is implemented. V8 requires a coordinated migration/deployment window with v2-aware
+backend validators; it does not authorize an old node to publish or consume v2. All
+changes remain uncommitted and unstaged; no commit/push/merge is part of this milestone.
 
 ## Roadmap
 
@@ -204,7 +245,7 @@ The agreed future flow remains: PENDING plus request event atomically → Kafka 
 
 ## Later phases
 
-- Phase 7 (in progress): PaySim notebooks and the reusable offline pipeline select the calibrated Random Forest with amount/sender_balance/recipient_balance, validation-selected threshold and MLflow tracking. The internal inference foundation now verifies the trusted artifact, metadata and approved 0.25 policy before readiness. Kafka assessment integration, risk-owned persistence, release approval and live cutover remain future work; see the ML and inference guides for tested scope and limitations.
+- Phase 7 (in progress): PaySim notebooks and the reusable offline pipeline select the calibrated Random Forest with amount/sender_balance/recipient_balance, validation-selected threshold and MLflow tracking. The internal inference foundation verifies the trusted artifact, metadata and approved 0.25 policy before readiness; Milestone 7.9.1 adds compatible v2 event contracts, immutable balance snapshots and strict eligibility/threshold gates. Kafka assessment integration, risk-owned persistence, release approval and live cutover remain future work; see the ML and inference guides for tested scope and limitations.
 - Phase 8: manual risk review, authorized approval/rejection, durable audit trail, customer status and admin review UI; preserve ledger invariants.
 - Phase 9: security review, token revocation/refresh design, rate limiting, secure admin provisioning, CI/CD, containers, monitoring and operational hardening.
 - Phase 10: deployment feasibility (CSC Rahti resources and services must be verified), deployment, smoke tests, architecture diagrams, portfolio documentation and demonstration.
