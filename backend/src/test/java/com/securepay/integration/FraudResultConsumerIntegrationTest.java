@@ -131,14 +131,14 @@ class FraudResultConsumerIntegrationTest {
     private ObjectNode event(UUID payment,String outcome,String score) {
         var a=jdbc.queryForMap("SELECT * FROM transfer_assessments WHERE payment_id=?",payment);
         var root=JSON.createObjectNode();
-        root.put("eventId",UUID.randomUUID().toString()).put("eventType","FraudAssessmentCompleted.v1").put("schemaVersion",1)
+        root.put("eventId",UUID.randomUUID().toString()).put("eventType","FraudAssessmentCompleted.v2").put("schemaVersion",2)
                 .put("producer","securepay-fraud").put("occurredAt",Instant.now().toString()).put("paymentId",payment.toString())
                 .put("correlationId",payment.toString()).put("causationId",a.get("request_event_id").toString()).put("aggregateType","FRAUD_ASSESSMENT")
                 .put("aggregateId",a.get("id").toString()).put("aggregateVersion",1).put("sequence",1);
         var payload=root.putObject("payload");payload.put("assessmentId",a.get("id").toString()).put("assessmentGeneration",1)
                 .put("requestFingerprint",HexFormat.of().formatHex((byte[])a.get("request_hash"))).put("acceptedPaymentVersion",((Number)a.get("accepted_payment_version")).longValue())
                 .put("policyVersion","test-policy").put("outcome",outcome);
-        payload.putArray("reasonCodes");
+        payload.put("threshold","0.500000");payload.putArray("reasonCodes");
         if (outcome.equals("ERROR")) payload.putNull("modelVersion").putNull("modelDigest").putNull("riskScore").put("errorCode","MODEL_UNAVAILABLE");
         else payload.put("modelVersion","test-only-model").put("modelDigest",HexFormat.of().formatHex(digest)).put("riskScore",score).putNull("errorCode");
         return root;
@@ -375,10 +375,12 @@ class FraudResultConsumerIntegrationTest {
         assertThat(count("ledger_journals",payment)).isZero();balances("100.00","0.00");
     }
     @Test void insufficientFundsIsAnAtomicDurableBusinessRejection() {
-        UUID payment=pending("101.00");ObjectNode event=event(payment,"LOW_RISK","0.100000");
+        UUID payment=pending("75.00");ObjectNode event=event(payment,"LOW_RISK","0.100000");
+        UUID other=pending("50.00");
+        assertThat(results.handle(record(event(other,"LOW_RISK","0.100000")))).isEqualTo("APPLIED");
         assertThat(results.handle(record(event))).isEqualTo("APPLIED");assertThat(stage(payment)).isEqualTo("REJECTED");
         assertThat(payments.findById(payment).orElseThrow().getFailureCode()).isEqualTo("INSUFFICIENT_FUNDS");
-        assertThat(count("ledger_journals",payment)).isZero();balances("100.00","0.00");
+        assertThat(count("ledger_journals",payment)).isZero();balances("50.00","50.00");
     }
     @Test void postingFailureRollsBackResultBindingInboxAndLedgerBeforeRedelivery() {
         UUID payment=pending("1.00");ObjectNode event=event(payment,"LOW_RISK","0.100000");var record=record(event);
@@ -550,4 +552,17 @@ class FraudResultConsumerIntegrationTest {
         while (System.nanoTime()<until) for (var record : consumer.poll(Duration.ofMillis(100))) if (record.key().equals(payment.toString())) return record;
         throw new AssertionError("Expected test-only broker record");
     }
+    @ParameterizedTest @ValueSource(strings={"LEGACY_RESULT","THRESHOLD_MISMATCH","OUTSIDE_DOMAIN"})
+    void newSnapshotRequestsCannotAcceptLegacyMismatchedOrUnsupportedLowRisk(String scenario) {
+        UUID payment=pending(scenario.equals("OUTSIDE_DOMAIN") ? "101.00" : "1.00");
+        ObjectNode event=event(payment,"LOW_RISK","0.100000");
+        if (scenario.equals("LEGACY_RESULT")) {
+            event.put("eventType","FraudAssessmentCompleted.v1").put("schemaVersion",1);
+            ((ObjectNode)event.get("payload")).remove("threshold");
+        }
+        if (scenario.equals("THRESHOLD_MISMATCH")) ((ObjectNode)event.get("payload")).put("threshold","0.250000");
+        assertThat(results.handle(record(event))).isEqualTo("QUARANTINED");
+        assertThat(count("ledger_journals",payment)).isZero();balances("100.00","0.00");
+    }
+
 }
