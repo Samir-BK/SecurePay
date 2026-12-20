@@ -1,5 +1,12 @@
 # Event-driven payments architecture — Phase 6
 
+**Milestone 7.9.1 update:** new requests/results use v2 contracts with immutable acceptance
+balance snapshots and an echoed policy threshold. Historical v1 bytes/IDs are retained;
+snapshot-less requests cannot authorize new posting and threshold equality requires review.
+See [current event contracts and migration](payment-fraud-event-contracts.md). The v1 examples
+and Phase 6 evidence below remain historical. Admission stays disabled and Python Kafka
+transport is not implemented.
+
 **Status: implemented Phase 6 backend reference; finalized 2026-12-18.** The original
 6.1 design was prepared against `410eceb` on 2026-12-17. Milestones 6.1–6.8 are complete;
 see the [completion report](phase-6-completion.md), [operations](event-pipeline-operations.md)
