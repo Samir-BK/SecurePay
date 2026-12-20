@@ -1,0 +1,114 @@
+# SecurePay fraud inference foundation
+
+Internal Python inference foundation for the verified isotonic-calibrated Random Forest. This service does not move money or approve ledger posting. It exposes **only** `GET /health` and `GET /ready`; there is no public prediction, training, model-upload, registry or documentation endpoint. Kafka consumption, event production and asynchronous admission are not implemented or enabled here.
+
+## Setup
+
+Use Python 3.12. From the repository root:
+
+```sh
+cd ai-service
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+Production installation needs only `requirements.txt`. Dependencies are pinned to the serialization/runtime versions used by the existing verified model, including scikit-learn 1.10.0, NumPy 2.5.5, pandas 3.1.2 and joblib 1.6.0. FastAPI, Pydantic and Uvicorn are pinned too. MLflow is deliberately absent: neither startup nor prediction contacts a registry, discovers a candidate alias, trains or downloads a model. Review compatibility and rerun tests before changing these pins.
+
+Model artifacts are preserved in `../ml/artifacts/`; this directory does not copy, modify or regenerate them. Model binaries may be absent from a fresh clone. Provision the independently reviewed artifact and its metadata before starting the service.
+
+## Explicit artifact trust and configuration
+
+Joblib/pickle artifacts can execute code during deserialization. **Only load artifacts from a trusted source.** A hash verifies bytes against your independently trusted release record; it does not make an arbitrary model safe. Do not obtain the expected digest from an untrusted artifact's adjacent metadata and assume that establishes trust. Protect both configuration and artifact files from unauthorized writes. Model paths are local paths resolved relative to the process working directory, not URLs.
+
+The existing verified notebook artifact has model version `1.0.0` and this SHA-256:
+
+```text
+d41ae85a1fd765b2e4381cac3f3610045e62d6fb0de452cb1b4e7864613be747
+```
+
+From `ai-service/`, configure that specific artifact:
+
+```sh
+export FRAUD_MODEL_PATH=../ml/artifacts/fraud_model.joblib
+export FRAUD_METADATA_PATH=../ml/artifacts/model_metadata.json
+export FRAUD_EXPECTED_SHA256=d41ae85a1fd765b2e4381cac3f3610045e62d6fb0de452cb1b4e7864613be747
+export FRAUD_MODEL_VERSION=1.0.0
+export FRAUD_POLICY_THRESHOLD=0.25
+python -m uvicorn securepay_fraud.main:app --host 127.0.0.1 --port 8001
+```
+
+Use a free port; do not interrupt an existing development service. `.env.example` lists configuration, but the application **does not automatically read `.env` files**. Export configuration explicitly. Do not use Uvicorn `--reload` for model-serving operation. Each worker/process independently loads one model during startup; use one worker initially to avoid redundant memory usage.
+
+| Variable                         | Requirement                                                              |
+| -------------------------------- | ------------------------------------------------------------------------ |
+| `FRAUD_MODEL_PATH`               | Required local trusted joblib file; maximum 128 MiB                      |
+| `FRAUD_METADATA_PATH`            | Required local UTF-8 JSON metadata file; maximum 1 MiB                   |
+| `FRAUD_EXPECTED_SHA256`          | Required independently configured lowercase 64-character model SHA-256   |
+| `FRAUD_MODEL_VERSION`            | Required exact metadata model version                                    |
+| `FRAUD_POLICY_THRESHOLD`         | Optional; defaults to the approved `0.25`; other thresholds are rejected |
+| `FRAUD_EXPECTED_METADATA_SHA256` | Optional independent metadata integrity pin                              |
+
+Startup validates metadata before deserialization, then hashes a bounded model byte snapshot and deserializes **that same snapshot**, avoiding a second path read after verification. Required metadata fields are `model_version`, `features`, `positive_class`, `threshold`, `algorithm`, `calibration` and either `sklearn_version` or `versions.scikit-learn`. Both existing notebook and reusable-pipeline metadata formats are supported. Conflicting version/digest declarations, duplicate JSON keys and nonfinite constants are rejected.
+
+The exact feature order must be `amount`, `sender_balance`, `recipient_balance`; positive class must be integer `1`, threshold `0.25`, algorithm `Random Forest`, calibration `isotonic` and scikit-learn version `1.10.0`, matching the installed runtime. The deserialized object must be a fitted isotonic `CalibratedClassifierCV` ensemble containing fitted Random Forest estimators, with matching feature names and binary classes `[0, 1]`. Startup performs a validated probability warmup before marking the service ready.
+
+## Health and failure behavior
+
+```sh
+curl --fail http://127.0.0.1:8001/health
+curl --fail http://127.0.0.1:8001/ready
+```
+
+- `/health`: HTTP 200, `{"status":"UP"}` while the application is running. This is liveness, not permission to process payments.
+- `/ready`: HTTP 200, `{"status":"READY"}` only after successful model verification and warmup. Otherwise HTTP 503, `{"status":"NOT_READY"}`.
+
+Invalid configuration, missing files, digest/metadata/compatibility mismatches or warmup failure leave the application live but unready, with no usable predictor. There is no fallback model or automatic reload. Correct the deployment and restart. Inference failures also latch the predictor unready until restart. Logs contain fixed failure codes, not artifact paths, inputs, exception contents or probability outputs. Health responses do not disclose model metadata.
+
+## Internal prediction contract
+
+`securepay_fraud.predictor.Predictor` is an internal Python API constructed from `model_loader.load_trusted_model(Settings(...))`, or available internally as `app.state.runtime.predictor` after startup. It is not exposed over HTTP.
+
+Inputs are validated by the frozen `TransferFeatures` Pydantic schema:
+
+```python
+from securepay_fraud.schemas import TransferFeatures
+
+features = TransferFeatures(
+    amount="50.00",
+    sender_balance="5000.00",
+    recipient_balance="2000.00",
+)
+```
+
+Use decimal strings or `Decimal` for exact monetary inputs. Values must be finite EUR amounts with no fractional cents, at most `99,999,999,999,999,999.99`; balances may be zero and the transfer amount must be positive. Booleans, nulls, unknown fields and malformed values are rejected. Validation preserves `Decimal`; conversion to floating-point happens only at the model feature boundary because scikit-learn requires numeric features. No financial arithmetic or balance mutation occurs here.
+
+Prediction calls `predict_proba()` in verified feature order and uses the class-1 probability without rounding: scores **greater than or equal to 0.25** return `REVIEW_REQUIRED`, lower scores return `LOW_RISK`. Internal results include score, threshold, model version and artifact digest. Invalid probabilities (shape, nonfinite values, range or probability mass) and estimator errors raise a sanitized `FraudServiceError`; they never produce a default low-risk result. Invalid caller input rejects that call without poisoning a healthy model. Prediction is serialized per process to provide consistent inference/readiness failure behavior.
+
+A low-risk score is not a payment authorization. Ownership, current eligibility, sufficient funds, fresh assessment correlation, fraud gating and ledger invariants remain the backend's responsibility. In particular this layer does not assume `amount <= sender_balance`; the backend must recheck funds at posting time.
+
+## Structure and tests
+
+```text
+ai-service/
+  securepay_fraud/
+    config.py        # Explicit environment configuration and approved constants
+    schemas.py       # Validated monetary features, internal result and health schemas
+    model_loader.py  # Digest/metadata checks and compatible fitted model loading
+    predictor.py     # Validated class probability, threshold and fail-closed behavior
+    errors.py        # Sanitized stable failure codes
+    main.py          # Once-per-startup loading and health/readiness endpoints
+    __init__.py
+  tests/             # Small synthetic model fixtures; no production artifact required
+  requirements.txt
+  requirements-dev.txt
+  pytest.ini
+  .env.example
+```
+
+Tests use disposable small fitted models, not retraining or modifying the verified model. They cover input precision, threshold boundaries, artifact integrity before deserialization, metadata compatibility, the hashed-byte snapshot, invalid model/probability outputs, startup/load-once behavior, readiness degradation and the absence of public prediction routes. Run them with `python -m pytest -q` from this directory. Test dependencies are not production requirements.
+
+## Limitations
+
+The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. The foundation has no Kafka integration, event schemas, assessment persistence, network inference API, runtime MLflow dependency or admission switch. It neither changes Java behavior nor enables asynchronous payments. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
