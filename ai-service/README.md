@@ -86,7 +86,7 @@ Use decimal strings or `Decimal` for exact monetary inputs. Values must be finit
 
 Prediction calls `predict_proba()` in verified feature order and uses the class-1 probability without rounding: scores **greater than or equal to 0.25** return `REVIEW_REQUIRED`, lower scores return `LOW_RISK`. Internal results include score, threshold, model version and artifact digest. Invalid probabilities (shape, nonfinite values, range or probability mass) and estimator errors raise a sanitized `FraudServiceError`; they never produce a default low-risk result. Invalid caller input rejects that call without poisoning a healthy model. Prediction is serialized per process to provide consistent inference/readiness failure behavior.
 
-A low-risk score is not a payment authorization. Ownership, current eligibility, sufficient funds, fresh assessment correlation, fraud gating and ledger invariants remain the backend's responsibility. In particular this layer does not assume `amount <= sender_balance`; the backend must recheck funds at posting time.
+A low-risk score is not a payment authorization. Ownership, current eligibility, sufficient funds, fresh assessment correlation, fraud gating and ledger invariants remain the backend's responsibility. In particular the trained model supports only `amount <= sender_balance`. Prediction rejects unsupported inputs before calling the estimator; this is a snapshot-domain check, and the backend still rechecks live funds at posting time.
 
 ## Structure and tests
 
@@ -95,6 +95,7 @@ ai-service/
   securepay_fraud/
     config.py        # Explicit environment configuration and approved constants
     schemas.py       # Validated monetary features, internal result and health schemas
+    events.py        # Versioned request/result contracts; no Kafka transport
     model_loader.py  # Digest/metadata checks and compatible fitted model loading
     predictor.py     # Validated class probability, threshold and fail-closed behavior
     errors.py        # Sanitized stable failure codes
@@ -111,4 +112,11 @@ Tests use disposable small fitted models, not retraining or modifying the verifi
 
 ## Limitations
 
-The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. The foundation has no Kafka integration, event schemas, assessment persistence, network inference API, runtime MLflow dependency or admission switch. It neither changes Java behavior nor enables asynchronous payments. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
+The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. Milestone 7.9.1 adds [versioned event schemas](../docs/payment-fraud-event-contracts.md) and shared Java/Python contract tests. The foundation has no Kafka consumer/producer, assessment persistence, network inference API, runtime MLflow dependency or admission switch. The Python foundation does not execute payments or enable asynchronous admission; the backend contract and fraud-gate extensions are documented separately. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
+
+Milestone 7.9.1 contract tests read the shared JSON fixtures in
+`../backend/src/test/resources/contracts/`; run from a repository checkout. Use
+`securepay_fraud.events.parse_event` for bounded, duplicate-safe UTF-8 event parsing.
+Legacy v1 events are explicitly unsupported by this Python runtime; missing snapshots
+never receive default balances. See the contract guide for probability encoding,
+request/result correlation and deployment boundaries.
