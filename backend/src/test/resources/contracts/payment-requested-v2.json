@@ -1,0 +1,32 @@
+{
+  "eventId": "33333333-3333-4333-8333-333333333333",
+  "eventType": "PaymentRequested.v2",
+  "schemaVersion": 2,
+  "producer": "securepay-backend",
+  "occurredAt": "2026-12-20T12:00:00Z",
+  "paymentId": "11111111-1111-4111-8111-111111111111",
+  "correlationId": "11111111-1111-4111-8111-111111111111",
+  "causationId": null,
+  "aggregateType": "PAYMENT",
+  "aggregateId": "11111111-1111-4111-8111-111111111111",
+  "aggregateVersion": 0,
+  "sequence": 1,
+  "payload": {
+    "paymentType": "TRANSFER",
+    "sourceAccountId": "44444444-4444-4444-8444-444444444444",
+    "destinationAccountId": "55555555-5555-4555-8555-555555555555",
+    "amount": "10.25",
+    "senderBalance": "100.00",
+    "recipientBalance": "20.00",
+    "currency": "EUR",
+    "requestFingerprint": "abababababababababababababababababababababababababababababababab",
+    "acceptedPaymentVersion": 0,
+    "assessmentId": "22222222-2222-4222-8222-222222222222",
+    "assessmentGeneration": 1,
+    "policyVersion": "rf-isotonic-025-v1",
+    "expectedModelVersion": "1.0.0",
+    "expectedModelDigest": "d41ae85a1fd765b2e4381cac3f3610045e62d6fb0de452cb1b4e7864613be747",
+    "threshold": "0.250000",
+    "assessmentDeadline": "2026-12-20T12:05:00Z"
+  }
+}
