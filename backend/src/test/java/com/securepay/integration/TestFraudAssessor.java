@@ -35,12 +35,12 @@ final class TestFraudAssessor implements AutoCloseable {
     }
     byte[] result(ConsumerRecord<String,byte[]> request,String outcome) {
         JsonNode input=JSON.readTree(request.value()),p=input.path("payload");
-        assertThat(input.path("eventType").asString()).isEqualTo("PaymentRequested.v1");
+        assertThat(input.path("eventType").asString()).isEqualTo("PaymentRequested.v2");
         assertThat(p.path("policyVersion").asString()).isEqualTo("test-e2e-policy");
         assertThat(p.path("expectedModelVersion").asString()).isEqualTo("test-only-assessor");
         assertThat(request.key()).isEqualTo(input.path("paymentId").asString());
         ObjectNode result=JSON.createObjectNode();
-        result.put("eventId",UUID.randomUUID().toString()).put("eventType","FraudAssessmentCompleted.v1").put("schemaVersion",1)
+        result.put("eventId",UUID.randomUUID().toString()).put("eventType","FraudAssessmentCompleted.v2").put("schemaVersion",2)
             .put("producer","securepay-fraud").put("occurredAt",Instant.now().toString()).put("paymentId",request.key())
             .put("correlationId",request.key()).put("causationId",input.path("eventId").asString())
             .put("aggregateType","FRAUD_ASSESSMENT").put("aggregateId",p.path("assessmentId").asString()).put("aggregateVersion",1).put("sequence",1);
@@ -48,7 +48,7 @@ final class TestFraudAssessor implements AutoCloseable {
         for(String field:List.of("assessmentId","assessmentGeneration","requestFingerprint","acceptedPaymentVersion","policyVersion")) body.set(field,p.get(field));
         body.put("outcome",outcome).put("modelVersion",p.path("expectedModelVersion").asString())
             .put("modelDigest",p.path("expectedModelDigest").asString()).put("riskScore",outcome.equals("LOW_RISK") ? "0.100000" : "0.900000").putNull("errorCode");
-        body.putArray("reasonCodes");return JSON.writeValueAsBytes(result);
+        body.put("threshold",p.path("threshold").asString());body.putArray("reasonCodes");return JSON.writeValueAsBytes(result);
     }
     @Override public void close() { consumer.close(Duration.ofSeconds(2)); }
 }
