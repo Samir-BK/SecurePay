@@ -220,7 +220,8 @@ preserved: V1 creates users, V2 creates bank_accounts, and V3 adds payments,
 ledger_accounts, ledger_journals, ledger_entries, and outbox_events. V4 adds durable outbox transport, sequencing, leases and sanitized
 quarantine metadata. V5 adds fraud-policy/workflow/assessment persistence, explicit DB
 cutover control and fraud gates. V6 adds inbox, immutable decision bindings and bounded
-retry tasks; V7 adds immutable repair audit and protected replay metadata. Default
+retry tasks; V7 adds immutable repair audit and protected replay metadata. V8 adds immutable
+acceptance balance snapshots, v2 request contracts and strict threshold/domain posting gates. Default
 synchronous behavior and earlier financial constraints are preserved. Applied V1–V7
 must not be edited; future schema changes require forward migrations. V3 safely
 backfills zero-balance accounts and refuses nonzero legacy balances; those require a
@@ -386,12 +387,14 @@ compatibility because no format version is stored. Filter-level security errors 
 Spring Security's format. Fee/split journals, reservations, reversals, account-status
 modification APIs and public admin provisioning are not implemented.
 
-## Future phases — not implemented
+## Phase 7 progress and future work
 
-Phase 6 is complete within its documented disabled-admission scope. Phase 7 retains
-fraud dataset/features, leakage prevention, model training/evaluation and thresholds,
-MLflow/MLOps, Python inference and durable risk-service Kafka integration. No real model,
-scorer or live asynchronous cutover exists. Phase 8 adds authorized review; Phases 9–10
+Phase 6 is complete within its documented disabled-admission scope. Phase 7 now includes
+[offline PaySim training](ml/README.md), the [internal trusted-model inference foundation](ai-service/README.md)
+and [v2 event contracts with acceptance balance snapshots](docs/payment-fraud-event-contracts.md).
+Forward-only V8 preserves V1–V7 and historical event bytes; unsupported model inputs and
+threshold-equality low-risk decisions cannot authorize new posting. No Python Kafka
+consumer/producer, connected scorer or live asynchronous cutover exists. Phase 8 adds authorized review; Phases 9–10
 cover hardening and deployment. Operator tooling, secure replicated Kafka and production
 alerting remain future work.
 
