@@ -45,7 +45,7 @@ final class EventDrivenIntegrityAssertions {
                 AND o.event_type IN ('PaymentCompleted.v1','PaymentRejected.v1'))<>CASE WHEN p.status='PENDING' THEN 0 ELSE 1 END
             """);
         checks.put("terminal event payload consistency","""
-            SELECT count(*) FROM outbox_events o JOIN payments p ON p.id=o.payment_id WHERE o.event_type<>'PaymentRequested.v1'
+            SELECT count(*) FROM outbox_events o JOIN payments p ON p.id=o.payment_id WHERE o.event_type<>'PaymentRequested.v2'
               AND (o.aggregate_version<>p.version OR o.payload->>'paymentId' IS DISTINCT FROM p.id::text
                 OR o.payload->>'status' IS DISTINCT FROM p.status OR (o.payload->>'amount')::numeric IS DISTINCT FROM p.amount
                 OR o.payload->>'currency' IS DISTINCT FROM p.currency OR o.payload->>'type' IS DISTINCT FROM p.type
@@ -58,12 +58,12 @@ final class EventDrivenIntegrityAssertions {
             SELECT count(*) FROM payments p LEFT JOIN transfer_workflows w ON w.payment_id=p.id
                 LEFT JOIN transfer_assessments a ON a.id=w.current_assessment_id
             WHERE p.type='TRANSFER' AND (w.payment_id IS NULL OR a.payment_id IS DISTINCT FROM p.id OR
-                (SELECT count(*) FROM outbox_events o WHERE o.payment_id=p.id AND o.event_type='PaymentRequested.v1'
+                (SELECT count(*) FROM outbox_events o WHERE o.payment_id=p.id AND o.event_type='PaymentRequested.v2'
                    AND o.assessment_id=a.id AND o.id=a.request_event_id)<>1)
             """);
         checks.put("request financial snapshot consistency","""
             SELECT count(*) FROM outbox_events o JOIN payments p ON p.id=o.payment_id
-                JOIN transfer_assessments a ON a.id=o.assessment_id WHERE o.event_type='PaymentRequested.v1' AND (
+                JOIN transfer_assessments a ON a.id=o.assessment_id WHERE o.event_type='PaymentRequested.v2' AND (
                   (o.payload->>'amount')::numeric IS DISTINCT FROM p.amount OR o.payload->>'currency' IS DISTINCT FROM p.currency
                   OR o.payload->>'sourceAccountId' IS DISTINCT FROM p.source_account_id::text
                   OR o.payload->>'destinationAccountId' IS DISTINCT FROM p.destination_account_id::text
@@ -77,19 +77,19 @@ final class EventDrivenIntegrityAssertions {
                 JOIN fraud_result_bindings b ON b.assessment_id=a.id AND b.event_id=a.result_event_id AND b.body_hash=a.result_hash
                 JOIN consumer_inbox i ON i.consumer_name=b.consumer_name AND i.event_id=b.event_id AND i.body_hash=b.body_hash
                 JOIN fraud_policies policy ON policy.policy_version=a.policy_version
-                WHERE w.payment_id=p.id AND a.outcome='LOW_RISK' AND a.risk_score<=policy.low_risk_threshold
+                WHERE w.payment_id=p.id AND a.outcome='LOW_RISK' AND a.risk_score<policy.low_risk_threshold
                   AND a.consumed_at IS NOT NULL AND a.consumed_at<=a.deadline AND i.outcome='APPLIED'
                   AND w.stage=p.status)
             """);
         checks.put("terminal causation","""
             SELECT count(*) FROM outbox_events o JOIN payments p ON p.id=o.payment_id
                 JOIN transfer_workflows w ON w.payment_id=p.id JOIN transfer_assessments a ON a.id=w.current_assessment_id
-            WHERE o.event_type<>'PaymentRequested.v1' AND o.transport_envelope->>'causationId' IS DISTINCT FROM a.result_event_id::text
+            WHERE o.event_type<>'PaymentRequested.v2' AND o.transport_envelope->>'causationId' IS DISTINCT FROM a.result_event_id::text
             """);
         checks.put("immutable bytes and typed routing","""
             SELECT count(*) FROM outbox_events WHERE transport_sha256<>sha256(transport_bytes)
                 OR convert_from(transport_bytes,'UTF8')::jsonb<>transport_envelope OR transport_topic<>
-                CASE WHEN event_type='PaymentRequested.v1' THEN 'securepay.payment-requests.v1' ELSE 'securepay.payment-events.v1' END
+                CASE WHEN event_type='PaymentRequested.v2' THEN 'securepay.payment-requests.v1' ELSE 'securepay.payment-events.v1' END
             """);
         checks.put("contiguous payment streams","""
             SELECT count(*) FROM (SELECT event_sequence,row_number() OVER(PARTITION BY payment_id ORDER BY event_sequence) AS expected
@@ -104,7 +104,7 @@ final class EventDrivenIntegrityAssertions {
         checks.put("funding remains outside fraud workflows","""
             SELECT count(*) FROM payments p WHERE p.type='SIMULATED_FUNDING' AND
                 (EXISTS(SELECT 1 FROM transfer_workflows w WHERE w.payment_id=p.id)
-                OR EXISTS(SELECT 1 FROM outbox_events o WHERE o.payment_id=p.id AND o.event_type='PaymentRequested.v1'))
+                OR EXISTS(SELECT 1 FROM outbox_events o WHERE o.payment_id=p.id AND o.event_type='PaymentRequested.v2'))
             """);
         checks.forEach((name,sql) -> assertThat(jdbc.queryForObject(sql,Long.class)).as(name+" mismatches").isZero());
     }
