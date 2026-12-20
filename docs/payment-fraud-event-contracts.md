@@ -1,5 +1,10 @@
 # Payment and fraud event contracts — Milestone 7.9.1
 
+**7.9.2 update:** [opt-in Python Kafka transport](python-kafka-integration.md) now implements
+these unchanged v2 schemas. It uses deterministic result identity/bytes and the request's
+logical timestamp anchor; asynchronous admission remains disabled. The original 7.9.1
+scope/evidence below is historical; durable results/recovery remain future work.
+
 This milestone supplies immutable pre-execution model features and compatible Java/Python
 contracts. It does not install a Python Kafka consumer/producer, provision a fraud policy,
 change public payment DTOs or enable asynchronous admission. Application admission remains
@@ -27,8 +32,8 @@ and operator-led legacy conversion are not implemented here.
 Existing event IDs, bytes, hashes, sequences, acknowledgements and assessment/request links
 are preserved. Each new assessment has one v2 request UUID; relay retries/redrive reuse its
 original immutable bytes. HTTP idempotent replay returns the original payment and does not
-recapture snapshots or create an event. A future result producer must durably reuse its result
-ID and exact bytes on retry; this milestone does not implement that persistence or transport.
+recapture snapshots or create an event. The 7.9.2 producer deterministically reuses result IDs and bytes under the pinned runtime;
+durable result persistence remains future 7.9.3 work.
 
 ## Consistent acceptance snapshots
 
@@ -65,9 +70,8 @@ uses floating point; no balance arithmetic is performed in Python.
 Probabilities and thresholds are canonical decimal strings with exactly six fractional
 digits in `[0,1]`, retaining existing database score precision. The deployed model policy
 is `0.250000`. Catalog policies/model digests remain explicitly approved configuration,
-not seeded values; synthetic tests can use separate test policies. A future inference
-adapter must verify requested model version/digest and threshold against its configured
-trusted model before scoring; a mismatch must return an error/hold, never a fallback.
+not seeded values; synthetic tests can use separate test policies. The 7.9.2 processor verifies requested model version/digest and threshold against its
+configured trusted model before scoring; a mismatch halts processing without a fallback.
 
 `events.wire_probability` rounds a raw score **up** to six places. Never round a score
 down to manufacture a low-risk result. A serialized score at or above threshold must be
@@ -202,7 +206,7 @@ for commands/evidence and the [inference setup](../ai-service/README.md).
 
 ## Remaining boundaries
 
-There is no Python Kafka client loop, durable result store/outbox, retry/rebalance behavior,
+7.9.2 adds an opt-in fail-stop Python Kafka loop. There is no durable result store/outbox or comprehensive retry/rebalance recovery,
 risk-owned persistence, reassessment generation advancement, review release or approved
 policy/cutover. V8 requires a coordinated migration lock window. Deploy the migration and
 compatible backend validators together; older running nodes do not understand v2 requests.

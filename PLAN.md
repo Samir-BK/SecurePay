@@ -10,8 +10,8 @@ The current `feature/ml-fraud-detection` work adds the reusable offline training
 (see [ML execution guide](ml/README.md)) and the [internal inference foundation](ai-service/README.md).
 Phase 7 is in progress, not complete. The inference foundation loads an explicitly pinned,
 trusted calibrated Random Forest once at startup and exposes health/readiness only.
-There is no Python Kafka integration or public prediction API, and asynchronous admission
-remains disabled. Prior inference-foundation validation (before 7.9.1): **99 pytest tests passed without warnings**;
+Opt-in Python Kafka integration is now implemented in 7.9.2 (below), with no public
+prediction API; Python transport defaults off and asynchronous admission remains disabled. Prior inference-foundation validation (before 7.9.1): **99 pytest tests passed without warnings**;
 a disposable localhost HTTP smoke test loaded the existing verified model, returned 200
 for health/readiness and 404 for prediction/docs, and exercised internal low-risk/review
 outcomes. Existing notebooks/model artifacts were verified unchanged. Backend/frontend
@@ -58,20 +58,69 @@ cutover is implemented. V8 requires a coordinated migration/deployment window wi
 backend validators; it does not authorize an old node to publish or consume v2. All
 changes remain uncommitted and unstaged; no commit/push/merge is part of this milestone.
 
+## Milestone 7.9.2 — Python Kafka consumer and producer integration
+
+Implemented on `feature/ml-fraud-detection`; Phase 7 remains in progress. See
+[operating/setup details](docs/python-kafka-integration.md).
+
+- Added `app/kafka/consumer.py`, `producer.py`, `processor.py`, bounded configuration and
+  sanitized failure codes under `ai-service/`. Pinned confluent-kafka **2.16.1**, tested
+  with bundled librdkafka **2.16.0** against disposable Kafka **4.4.0**. Docker SDK **7.2.0**
+  is a development-only test dependency; no runtime MLflow dependency was introduced.
+- Reused the existing strict v2 schemas, trusted startup loader and calibrated predictor.
+  The processor validates routing/key, model digest/version, threshold, snapshots, domain
+  and deadline; it preserves all request/assessment correlation. It serializes conservative
+  six-decimal scores and escalates threshold equality to REVIEW_REQUIRED.
+- Deterministic UUIDv5 result identity and canonical JSON use the original request's logical
+  snapshot timestamp anchor, not processing time. Identical replay under the same pinned
+  model/runtime produces identical bytes, including after a new model/worker instance.
+- The single-threaded worker has auto commit/store disabled. It commits only this request's
+  explicit next offset, synchronously, after a positive producer delivery callback. Producer
+  idempotence, acks=all, positive delivery reports and one in-flight request are enforced.
+  Failure stops the worker unready without polling/committing past the failed input. No
+  fallback approval, transient ERROR verdict, offset reset, DLQ or application retry loop
+  is supplied. Comprehensive durable recovery/result persistence remains 7.9.3 scope.
+- Integrated opt-in FastAPI startup, cached Kafka/assignment readiness, bounded shutdown
+  and cleanup. Confirmed/fixed readiness blocking behind the inference lock; readiness
+  now reads a thread-safe availability event. Confirmed/fixed partial thread-start cleanup;
+  regression tests cover interrupted processing, commit responses and shutdown timeout.
+- **Final fresh verification:** Python 3.12 combined `python -m pytest -q -m 'integration or
+not integration'` passed **252 tests** (**245 unit + 7 real Kafka**), zero failures/errors/
+  skips or warnings. The ordinary `python -m pytest -q` command intentionally excludes
+  the explicit integration marker; missing Docker is an error when integration is selected.
+  Real cases cover LOW_RISK/review, redelivery after confirmed output plus injected commit
+  failure, duplicate request offsets, an invalid earlier record, real size-limit publication
+  rejection/manual same-group recovery, broker pause, readiness and graceful lifecycle.
+- A separate disposable Kafka smoke loaded the unchanged SHA-pinned verified **1.0.0**
+  artifact: LOW_RISK **0.000000**, REVIEW_REQUIRED **0.982652** (upward wire rounding), both
+  outputs delivered and request offset **2** confirmed. No MLflow imports or retraining.
+  Tiny synthetic fixture models remain test-only; verified notebooks/artifacts are unchanged.
+- Dependency pins, documentation links/format, source scope, secret/path patterns and Git
+  diff were reviewed. No Java/backend, migrations, Compose, frontend or ML training source
+  changed. Backend/frontend/browser/ML training suites were not rerun; the **532 backend**
+  result remains historical 7.9.1 evidence, not a fresh claim for this milestone.
+
+Python transport defaults off; Java asynchronous admission remains disabled. No policy,
+verdict seed, financial database access or live cutover was introduced. Durable risk jobs/
+results, replay beyond deadline expiry, corruption handling, broader rebalance/process-kill/
+HA qualification, DLQ, authenticated-cluster testing and operational recovery remain future
+work. Native inference has a soft processing budget; it cannot be forcibly interrupted,
+but interrupted/late work cannot commit. Changes remain uncommitted and unstaged.
+
 ## Roadmap
 
-| Phase | Scope                                  | Status                                                                                             |
-| ----- | -------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| 1     | Project foundation and environment     | Complete                                                                                           |
-| 2     | Authentication and authorization       | Complete                                                                                           |
-| 3     | Bank accounts and balances             | Complete                                                                                           |
-| 4     | Payment engine and double-entry ledger | Complete                                                                                           |
-| 5     | Frontend development                   | Complete within documented scope; manual accessibility and production-hardening gaps remain        |
-| 6     | Kafka and event-driven architecture    | Complete within disabled-admission scope; no real scorer/live cutover                              |
-| 7     | AI/ML fraud detection                  | In progress: offline training and internal inference foundation; Kafka integration remains planned |
-| 8     | Fraud review and audit management      | Planned                                                                                            |
-| 9     | Security hardening and DevOps          | Planned                                                                                            |
-| 10    | Deployment and project finalization    | Planned                                                                                            |
+| Phase | Scope                                  | Status                                                                                           |
+| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 1     | Project foundation and environment     | Complete                                                                                         |
+| 2     | Authentication and authorization       | Complete                                                                                         |
+| 3     | Bank accounts and balances             | Complete                                                                                         |
+| 4     | Payment engine and double-entry ledger | Complete                                                                                         |
+| 5     | Frontend development                   | Complete within documented scope; manual accessibility and production-hardening gaps remain      |
+| 6     | Kafka and event-driven architecture    | Complete within disabled-admission scope; no real scorer/live cutover                            |
+| 7     | AI/ML fraud detection                  | In progress: offline training, inference and opt-in Kafka; durable risk recovery remains planned |
+| 8     | Fraud review and audit management      | Planned                                                                                          |
+| 9     | Security hardening and DevOps          | Planned                                                                                          |
+| 10    | Deployment and project finalization    | Planned                                                                                          |
 
 Six of ten phases complete (phase count, not effort estimate). Phase 6 completion does
 not authorize asynchronous admission, a fake scorer or deployment. Phase 7 work remains bounded by separately approved milestones.
@@ -245,7 +294,7 @@ The agreed future flow remains: PENDING plus request event atomically → Kafka 
 
 ## Later phases
 
-- Phase 7 (in progress): PaySim notebooks and the reusable offline pipeline select the calibrated Random Forest with amount/sender_balance/recipient_balance, validation-selected threshold and MLflow tracking. The internal inference foundation verifies the trusted artifact, metadata and approved 0.25 policy before readiness; Milestone 7.9.1 adds compatible v2 event contracts, immutable balance snapshots and strict eligibility/threshold gates. Kafka assessment integration, risk-owned persistence, release approval and live cutover remain future work; see the ML and inference guides for tested scope and limitations.
+- Phase 7 (in progress): PaySim notebooks and the reusable offline pipeline select the calibrated Random Forest with amount/sender_balance/recipient_balance, validation-selected threshold and MLflow tracking. The internal inference foundation verifies the trusted artifact, metadata and approved 0.25 policy before readiness; Milestone 7.9.1 adds compatible v2 event contracts, immutable balance snapshots and strict eligibility/threshold gates. Opt-in Kafka assessment integration is implemented in 7.9.2; durable risk-owned persistence/recovery, release approval and live cutover remain future work; see the ML and inference guides for tested scope and limitations.
 - Phase 8: manual risk review, authorized approval/rejection, durable audit trail, customer status and admin review UI; preserve ledger invariants.
 - Phase 9: security review, token revocation/refresh design, rate limiting, secure admin provisioning, CI/CD, containers, monitoring and operational hardening.
 - Phase 10: deployment feasibility (CSC Rahti resources and services must be verified), deployment, smoke tests, architecture diagrams, portfolio documentation and demonstration.
@@ -256,7 +305,7 @@ The agreed future flow remains: PENDING plus request event atomically → Kafka 
 - Registration detail: normalized email uniqueness is enforced by PostgreSQL. AuthService checks existsByEmail before save, but a concurrent losing insert can fall through the generic DataAccessException/TransactionException 503 handler rather than the dedicated duplicate-email 409. This is a source-based error-contract/test gap, not evidence that duplicate accounts bypass the constraint; no new concurrency reproduction was performed in this review.
 - Logging detail: LoginRequest/RegisterRequest/AuthResponse are records with sensitive password/token fields and generated toString behavior. Treat raw DTO logging as a hardening risk. No production logger/System.out/console call exposing these DTOs was found; do not describe an observed credential leak without evidence.
 - Other: refresh/session design, standardized filter-level security errors, account creation idempotency, UUID-only recipient addressing/no lookup API, account pagination/quotas, offset pagination consistency, DB lock timeouts and runtime/schema role separation, reconciliation/query scaling, manual pending recovery, physical-device and screen-reader testing. A conservative missing-recovery marker has no independent support-resolution UI; do not bypass it by inventing a replacement key.
-- No real banking integration. The optional publisher and disabled async foundation are implemented; validated result consumption and bounded deferred-posting recovery are implemented, but no real Python fraud assessment producer is connected to that pipeline. The internal model-loading foundation does not activate it. Generation advancement, general PENDING recovery and review release remain future work. Authenticated wrappers retain REQUIRES_NEW; the consumer uses MANDATORY joining posting in its own inbox transaction, without fabricating a JWT. Audited programmatic redrive and bounded backlog metrics are implemented in 6.6; production operator tooling, alerting, archive cleanup and secure replicated deployment remain incomplete. No claim of production readiness or full WCAG compliance.
+- No real banking integration. The optional publisher and disabled async foundation are implemented; validated result consumption and bounded deferred-posting recovery are implemented, but no real Python fraud assessment producer is connected to that pipeline. The opt-in Python Kafka foundation does not activate it; transport/admission defaults remain off and durable risk recovery is unimplemented. Generation advancement, general PENDING recovery and review release remain future work. Authenticated wrappers retain REQUIRES_NEW; the consumer uses MANDATORY joining posting in its own inbox transaction, without fabricating a JWT. Audited programmatic redrive and bounded backlog metrics are implemented in 6.6; production operator tooling, alerting, archive cleanup and secure replicated deployment remain incomplete. No claim of production readiness or full WCAG compliance.
 
 ## Updating this plan
 

@@ -1,6 +1,6 @@
 # SecurePay fraud inference foundation
 
-Internal Python inference foundation for the verified isotonic-calibrated Random Forest. This service does not move money or approve ledger posting. It exposes **only** `GET /health` and `GET /ready`; there is no public prediction, training, model-upload, registry or documentation endpoint. Kafka consumption, event production and asynchronous admission are not implemented or enabled here.
+Internal Python inference foundation for the verified isotonic-calibrated Random Forest. This service does not move money or approve ledger posting. It exposes **only** `GET /health` and `GET /ready`; there is no public prediction, training, model-upload, registry or documentation endpoint. Milestone 7.9.2 adds opt-in Kafka consumption and assessment production, disabled by default. Asynchronous payment admission remains disabled and is controlled separately by the backend.
 
 ## Setup
 
@@ -14,7 +14,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Production installation needs only `requirements.txt`. Dependencies are pinned to the serialization/runtime versions used by the existing verified model, including scikit-learn 1.10.0, NumPy 2.5.5, pandas 3.1.2 and joblib 1.6.0. FastAPI, Pydantic and Uvicorn are pinned too. MLflow is deliberately absent: neither startup nor prediction contacts a registry, discovers a candidate alias, trains or downloads a model. Review compatibility and rerun tests before changing these pins.
+Production installation needs only `requirements.txt`. Dependencies are pinned to the serialization/runtime versions used by the existing verified model, including scikit-learn 1.10.0, NumPy 2.5.5, pandas 3.1.2 and joblib 1.6.0. FastAPI, Pydantic, Uvicorn and confluent-kafka 2.16.1 are pinned too; real Kafka 4.4.0 interoperability is tested. MLflow is deliberately absent: neither startup nor prediction contacts a registry, discovers a candidate alias, trains or downloads a model. Review compatibility and rerun tests before changing these pins.
 
 Model artifacts are preserved in `../ml/artifacts/`; this directory does not copy, modify or regenerate them. Model binaries may be absent from a fresh clone. Provision the independently reviewed artifact and its metadata before starting the service.
 
@@ -62,7 +62,7 @@ curl --fail http://127.0.0.1:8001/ready
 ```
 
 - `/health`: HTTP 200, `{"status":"UP"}` while the application is running. This is liveness, not permission to process payments.
-- `/ready`: HTTP 200, `{"status":"READY"}` only after successful model verification and warmup. Otherwise HTTP 503, `{"status":"NOT_READY"}`.
+- `/ready`: HTTP 200, `{"status":"READY"}` after successful model verification/warmup and, when transport is enabled, a healthy assigned Kafka worker. Otherwise HTTP 503, `{"status":"NOT_READY"}`.
 
 Invalid configuration, missing files, digest/metadata/compatibility mismatches or warmup failure leave the application live but unready, with no usable predictor. There is no fallback model or automatic reload. Correct the deployment and restart. Inference failures also latch the predictor unready until restart. Logs contain fixed failure codes, not artifact paths, inputs, exception contents or probability outputs. Health responses do not disclose model metadata.
 
@@ -92,6 +92,7 @@ A low-risk score is not a payment authorization. Ownership, current eligibility,
 
 ```text
 ai-service/
+  app/kafka/         # Opt-in consumer, producer, processor, settings and failure codes
   securepay_fraud/
     config.py        # Explicit environment configuration and approved constants
     schemas.py       # Validated monetary features, internal result and health schemas
@@ -112,7 +113,7 @@ Tests use disposable small fitted models, not retraining or modifying the verifi
 
 ## Limitations
 
-The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. Milestone 7.9.1 adds [versioned event schemas](../docs/payment-fraud-event-contracts.md) and shared Java/Python contract tests. The foundation has no Kafka consumer/producer, assessment persistence, network inference API, runtime MLflow dependency or admission switch. The Python foundation does not execute payments or enable asynchronous admission; the backend contract and fraud-gate extensions are documented separately. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
+The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. Milestone 7.9.1 adds [versioned event schemas](../docs/payment-fraud-event-contracts.md) and shared Java/Python contract tests. Opt-in Kafka transport is implemented; durable risk assessment persistence, comprehensive recovery/DLQ, a network inference API, runtime MLflow dependency and an admission switch remain absent. The Python foundation does not execute payments or enable asynchronous admission; the backend contract and fraud-gate extensions are documented separately. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
 
 Milestone 7.9.1 contract tests read the shared JSON fixtures in
 `../backend/src/test/resources/contracts/`; run from a repository checkout. Use
@@ -120,3 +121,25 @@ Milestone 7.9.1 contract tests read the shared JSON fixtures in
 Legacy v1 events are explicitly unsupported by this Python runtime; missing snapshots
 never receive default balances. See the contract guide for probability encoding,
 request/result correlation and deployment boundaries.
+
+## Kafka transport (7.9.2)
+
+See the [Kafka integration guide](../docs/python-kafka-integration.md) for environment
+variables, deterministic event identity, the logical timestamp anchor, offset ordering,
+readiness and graceful shutdown. `FRAUD_KAFKA_ENABLED=false` is the default. Explicit
+bootstrap servers and pre-provisioned existing request/result topics are required when
+enabled. The consumer processes one request at a time and commits only its exact next
+offset after a positive producer delivery callback. It stops unready on failure instead
+of skipping a message or generating a fallback approval. This is at-least-once delivery;
+durable results and comprehensive failure recovery belong to 7.9.3.
+
+```sh
+python -m pytest -q                 # Unit suite; no running Kafka required
+python -m pytest -q -m integration  # Real disposable Kafka; local Docker required
+python -m pytest -q -m 'integration or not integration'  # All tests together
+```
+
+Integration uses the existing pinned broker image and development-only Docker SDK, with
+random owned containers and unused localhost ports. It does not contact the development
+broker, modify a database or enable asynchronous admission. Tests require the repository's
+shared backend JSON fixtures. Missing Docker is an integration-test error, not a skip.

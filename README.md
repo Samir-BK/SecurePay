@@ -393,8 +393,9 @@ Phase 6 is complete within its documented disabled-admission scope. Phase 7 now 
 [offline PaySim training](ml/README.md), the [internal trusted-model inference foundation](ai-service/README.md)
 and [v2 event contracts with acceptance balance snapshots](docs/payment-fraud-event-contracts.md).
 Forward-only V8 preserves V1–V7 and historical event bytes; unsupported model inputs and
-threshold-equality low-risk decisions cannot authorize new posting. No Python Kafka
-consumer/producer, connected scorer or live asynchronous cutover exists. Phase 8 adds authorized review; Phases 9–10
+threshold-equality low-risk decisions cannot authorize new posting. [Milestone 7.9.2](docs/python-kafka-integration.md) adds an opt-in Python Kafka assessor
+with confirmed delivery before explicit request-offset commits. Its default is off;
+durable risk recovery, deployment qualification and live asynchronous cutover remain future work. Phase 8 adds authorized review; Phases 9–10
 cover hardening and deployment. Operator tooling, secure replicated Kafka and production
 alerting remain future work.
 

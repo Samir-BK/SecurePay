@@ -4,8 +4,8 @@
 balance snapshots and an echoed policy threshold. Historical v1 bytes/IDs are retained;
 snapshot-less requests cannot authorize new posting and threshold equality requires review.
 See [current event contracts and migration](payment-fraud-event-contracts.md). The v1 examples
-and Phase 6 evidence below remain historical. Admission stays disabled and Python Kafka
-transport is not implemented.
+and Phase 6 evidence below remain historical. Admission stays disabled. [Milestone 7.9.2](python-kafka-integration.md)
+adds opt-in Python Kafka transport; durable risk recovery remains future work.
 
 **Current Phase 6 checkpoint:** Phase 6 is complete. Result validation/inbox, joining posting, bounded deferred recovery,
 protected observability and audited redrive are now implemented. This guide retains the 6.4
