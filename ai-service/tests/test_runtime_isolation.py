@@ -11,7 +11,7 @@ def test_concurrent_predictions_share_one_loaded_model(bundle_factory):
     bundle = bundle_factory()
     predictor = Predictor(bundle)
     def predict(_):
-        return predictor.predict({"amount": "1.00", "sender_balance": "0.00", "recipient_balance": "0.00"})
+        return predictor.predict({"amount": "1.00", "sender_balance": "1.00", "recipient_balance": "0.00"})
     with ThreadPoolExecutor(max_workers=4) as executor:
         results = list(executor.map(predict, range(16)))
     assert bundle.estimator.calls == 16
@@ -39,7 +39,7 @@ from securepay_fraud.model_loader import load_trusted_model
 from securepay_fraud.predictor import Predictor
 settings = Settings(model_path=sys.argv[1], metadata_path=sys.argv[2], expected_sha256=sys.argv[3], model_version="1.0.0")
 predictor = Predictor(load_trusted_model(settings))
-assert predictor.predict({"amount":"1.00", "sender_balance":"0.00", "recipient_balance":"0.00"}).risk_score >= 0
+assert predictor.predict({"amount":"1.00", "sender_balance":"1.00", "recipient_balance":"0.00"}).risk_score >= 0
 assert not any(name == "mlflow" or name.startswith("mlflow.") for name in sys.modules)
 '''
     result = subprocess.run([sys.executable, "-c", script, str(artifact.model_path),
