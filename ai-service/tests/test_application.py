@@ -61,6 +61,6 @@ def test_warmup_failure_and_runtime_failure_degrade_readiness(artifact, bundle_f
         assert client.get("/ready").status_code == 200
         bundle.estimator.probabilities = RuntimeError("secret")
         with pytest.raises(FraudServiceError):
-            app.state.runtime.predictor.predict({"amount": 1, "sender_balance": 0, "recipient_balance": 0})
+            app.state.runtime.predictor.predict({"amount": 1, "sender_balance": 1, "recipient_balance": 0})
         assert client.get("/health").status_code == 200
         assert client.get("/ready").status_code == 503
