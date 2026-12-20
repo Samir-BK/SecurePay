@@ -63,3 +63,9 @@ def bundle_factory():
         return LoadedModel(ProbabilityModel(probabilities), "1.0.0", "a" * 64,
                            FEATURE_ORDER, 1, Decimal("0.25"))
     return create
+
+
+@pytest.fixture(autouse=True)
+def disable_kafka_environment(monkeypatch):
+    # Unit tests must not inherit an opt-in to a developer's real broker.
+    monkeypatch.setenv("FRAUD_KAFKA_ENABLED", "false")

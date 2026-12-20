@@ -1,9 +1,13 @@
-"""Health-only FastAPI application; no public prediction, training or registry endpoints."""
+"""Internal inference lifecycle with opt-in Kafka processing and health-only HTTP endpoints."""
+import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import logging
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from app.kafka.config import KafkaSettings
+from app.kafka.consumer import KafkaWorker
+from app.kafka.processor import AssessmentProcessor
 from .config import Settings
 from .errors import FailureCode, FraudServiceError
 from .model_loader import load_trusted_model
@@ -16,34 +20,55 @@ logger = logging.getLogger(__name__)
 @dataclass
 class RuntimeState:
     predictor: Predictor | None = None
+    worker: KafkaWorker | None = None
+    kafka_required: bool = False
+    shutting_down: bool = False
 
     @property
     def ready(self):
+        if self.shutting_down or (self.kafka_required and (self.worker is None or not self.worker.ready)):
+            return False
         return self.predictor is not None and self.predictor.ready
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def build_kafka_worker(kafka: KafkaSettings, predictor: Predictor, model: Settings):
+    return KafkaWorker(kafka, AssessmentProcessor(predictor, model))
+
+
+def create_app(settings: Settings | None = None, kafka_settings: KafkaSettings | None = None) -> FastAPI:
     state = RuntimeState()
 
     @asynccontextmanager
     async def lifespan(app):
         state.predictor = None
+        state.worker = None
+        state.shutting_down = False
+        phase = "MODEL_INCOMPATIBLE"
         try:
             try:
                 configured = settings if settings is not None else Settings.from_environment()
+                kafka = kafka_settings if kafka_settings is not None else KafkaSettings.from_environment()
             except Exception:
                 raise FraudServiceError(FailureCode.CONFIGURATION_INVALID) from None
+            state.kafka_required = kafka.enabled
             predictor = Predictor(load_trusted_model(configured))
-            # Probe the same validated probability path once before advertising readiness.
             predictor.predict(TransferFeatures(amount="1.00", sender_balance="1.00", recipient_balance="0.00"))
+            if kafka.enabled:
+                phase = "KAFKA_STARTUP_FAILED"
+                state.worker = build_kafka_worker(kafka, predictor, configured)
+                state.worker.start()
             state.predictor = predictor
         except FraudServiceError as failure:
-            logger.error("Fraud model startup unavailable code=%s", failure.code.value)
+            logger.error("Fraud service startup unavailable code=%s", failure.code.value)
         except Exception:
-            logger.error("Fraud model startup unavailable code=%s", FailureCode.MODEL_INCOMPATIBLE.value)
+            logger.error("Fraud service startup unavailable code=%s", phase)
         try:
             yield
         finally:
+            state.shutting_down = True
+            if state.worker is not None:
+                await asyncio.to_thread(state.worker.stop)
+            state.worker = None
             state.predictor = None
 
     application = FastAPI(title="SecurePay fraud inference foundation", lifespan=lifespan,

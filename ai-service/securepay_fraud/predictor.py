@@ -1,7 +1,7 @@
 """Fail-closed internal prediction using the pinned calibrated positive-class probability."""
 from decimal import Decimal
 import logging
-from threading import Lock
+from threading import Event, Lock
 import numpy as np
 import pandas as pd
 from pydantic import ValidationError
@@ -16,12 +16,13 @@ class Predictor:
     def __init__(self, model: LoadedModel):
         self._model = model
         self._lock = Lock()
-        self._available = True
+        self._ready = Event()
+        self._ready.set()
 
     @property
     def ready(self):
-        with self._lock:
-            return self._available
+        # Health probes must never wait behind a potentially slow native inference call.
+        return self._ready.is_set()
 
     def predict(self, inputs: TransferFeatures | dict) -> Prediction:
         # Revalidate even prebuilt/model_construct instances; never rely only on type annotations.
@@ -34,7 +35,7 @@ class Predictor:
         if validated.amount > validated.sender_balance:
             raise FraudServiceError(FailureCode.UNSUPPORTED_INPUT)
         with self._lock:
-            if not self._available:
+            if not self._ready.is_set():
                 raise FraudServiceError(FailureCode.NOT_READY)
             try:
                 # Monetary values stay Decimal until conversion at this ML-only boundary.
@@ -52,6 +53,6 @@ class Predictor:
                 return Prediction(outcome=decision, risk_score=score, threshold=self._model.threshold,
                                   model_version=self._model.model_version, model_sha256=self._model.digest)
             except Exception:
-                self._available = False
+                self._ready.clear()
                 logger.error("Fraud inference unavailable code=%s", FailureCode.INFERENCE_FAILED.value)
                 raise FraudServiceError(FailureCode.INFERENCE_FAILED) from None
