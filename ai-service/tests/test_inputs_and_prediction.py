@@ -9,7 +9,7 @@ from securepay_fraud.errors import FailureCode, FraudServiceError
 from securepay_fraud.predictor import Predictor
 from securepay_fraud.schemas import Decision, TransferFeatures
 
-VALID = {"amount": "1.00", "sender_balance": "0.00", "recipient_balance": "0.00"}
+VALID = {"amount": "1.00", "sender_balance": "1.00", "recipient_balance": "0.00"}
 
 
 @pytest.mark.parametrize("field", FEATURE_ORDER)
@@ -46,7 +46,7 @@ def test_probability_threshold_and_feature_order(bundle_factory, score, expected
     assert result.model_version == "1.0.0"
     assert result.model_sha256 == "a" * 64
     assert tuple(bundle.estimator.frame.columns) == FEATURE_ORDER
-    assert bundle.estimator.frame.to_numpy().tolist() == [[1.0, 0.0, 0.0]]
+    assert bundle.estimator.frame.to_numpy().tolist() == [[1.0, 1.0, 0.0]]
     assert bundle.estimator.frame.to_numpy().dtype == np.float64
 
 
@@ -99,3 +99,13 @@ def test_explicit_environment_configuration(monkeypatch, artifact):
 def test_configuration_has_no_permissive_fallback(artifact, changes):
     with pytest.raises(ValidationError):
         Settings.model_validate({**artifact.model_dump(), **changes})
+
+
+def test_unsupported_training_domain_cannot_receive_low_risk(bundle_factory):
+    bundle = bundle_factory([[1.0, 0.0]])
+    predictor = Predictor(bundle)
+    with pytest.raises(FraudServiceError) as failure:
+        predictor.predict({"amount": "1.00", "sender_balance": "0.00", "recipient_balance": "0.00"})
+    assert failure.value.code == FailureCode.UNSUPPORTED_INPUT
+    assert bundle.estimator.calls == 0
+    assert predictor.ready
