@@ -30,6 +30,9 @@ class Predictor:
             validated = TransferFeatures.model_validate(values)
         except (ValidationError, TypeError, ValueError):
             raise FraudServiceError(FailureCode.INVALID_INPUT) from None
+        # The verified training pipeline excludes amount > sender balance.
+        if validated.amount > validated.sender_balance:
+            raise FraudServiceError(FailureCode.UNSUPPORTED_INPUT)
         with self._lock:
             if not self._available:
                 raise FraudServiceError(FailureCode.NOT_READY)
