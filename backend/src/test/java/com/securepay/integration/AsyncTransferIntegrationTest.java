@@ -143,7 +143,7 @@ class AsyncTransferIntegrationTest {
         // Test-only signed-service-result surrogate. No runtime assessor or approval stub is installed.
         jdbc.update("""
                 UPDATE transfer_assessments SET result_event_id=?,result_hash=?,outcome=?,risk_score=?,
-                    result_model_version=?,result_model_digest=?,received_at=clock_timestamp(),error_code=?
+                    result_model_version=?,result_model_digest=?,result_threshold=0.500000,received_at=clock_timestamp(),error_code=?
                 WHERE payment_id=?
                 """,UUID.randomUUID(),new byte[32],outcome,score==null ? null : new BigDecimal(score),
                 model,model==null ? null : digest,outcome.equals("ERROR") ? "MODEL_UNAVAILABLE" : null,payment);
@@ -185,7 +185,7 @@ class AsyncTransferIntegrationTest {
         activate();
         jdbc.execute("""
                 CREATE FUNCTION reject_test_request() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-                  IF NEW.event_type='PaymentRequested.v1' THEN RAISE EXCEPTION 'injected request failure' USING ERRCODE='23514'; END IF;
+                  IF NEW.event_type='PaymentRequested.v2' THEN RAISE EXCEPTION 'injected request failure' USING ERRCODE='23514'; END IF;
                   RETURN NEW; END $$
                 """);
         jdbc.execute("CREATE TRIGGER fail_request BEFORE INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION reject_test_request()");
@@ -255,13 +255,15 @@ class AsyncTransferIntegrationTest {
     }
 
     @Test void businessRejectionRemainsDurableAfterSuccessfulAssessment() {
-        UUID payment=accept("101.00","insufficient").id(); result(payment,"LOW_RISK","0.100000","test-only-model");
+        UUID payment=accept("75.00","insufficient").id(); result(payment,"LOW_RISK","0.100000","test-only-model");
+        UUID other=accept("50.00","prior-spending").id(); result(other,"LOW_RISK","0.100000","test-only-model");
+        assertThat(posting.postTransfer(sender.getId(),other).status()).isEqualTo(PaymentStatus.COMPLETED);
         var response=posting.postTransfer(sender.getId(),payment);
         assertThat(response.status()).isEqualTo(PaymentStatus.REJECTED);
         assertThat(response.failureCode()).isEqualTo("INSUFFICIENT_FUNDS");
         assertThat(count("ledger_journals",payment)).isZero();
         assertThat(count("outbox_events",payment)).isEqualTo(2);
-        balances("100.00","0.00");
+        balances("50.00","50.00");
     }
 
     @Test void concurrentApprovedSpendingRechecksFundsWithoutReservations() throws Exception {
@@ -389,7 +391,7 @@ class AsyncTransferIntegrationTest {
                 boolean found=false; long until=System.nanoTime()+Duration.ofSeconds(10).toNanos();
                 while (!found && System.nanoTime()<until) for (var record : consumer.poll(Duration.ofMillis(100))) {
                     var envelope=JSON.readTree(record.value());
-                    assertThat(envelope.get("eventType").asText()).isEqualTo("PaymentRequested.v1");
+                    assertThat(envelope.get("eventType").asText()).isEqualTo("PaymentRequested.v2");
                     if (record.key().equals(payment.toString())) {
                         found=true; assertThat(record.value()).isEqualTo(expected);
                         assertThat(envelope.get("payload").get("amount").asText()).isEqualTo(amount);
@@ -401,4 +403,63 @@ class AsyncTransferIntegrationTest {
         } finally { heartbeat.shutdownNow(); factory.destroy(); }
         balances("100.00","0.00");
     }
+    @Test void immutableAcceptanceSnapshotsSurviveFundingAndIdempotentReplay() {
+        UUID payment=accept("10.25","snapshot").id();
+        byte[] bytes=jdbc.queryForObject("SELECT transport_bytes FROM outbox_events WHERE payment_id=?",byte[].class,payment);
+        assertThat(jdbc.queryForObject("SELECT payload->>'senderBalance' FROM outbox_events WHERE payment_id=?",String.class,payment)).isEqualTo("100.00");
+        assertThat(jdbc.queryForObject("SELECT payload->>'recipientBalance' FROM outbox_events WHERE payment_id=?",String.class,payment)).isEqualTo("0.00");
+        authenticate(admin.getId(),"ADMIN");funding.fund(admin.getId(),source,new BigDecimal("25.00"),"later-funding");
+        authenticate(sender.getId(),"CUSTOMER");
+        assertThat(transfers.transfer(sender.getId(),source,destination,new BigDecimal("10.25"),"snapshot").id()).isEqualTo(payment);
+        assertThat(jdbc.queryForObject("SELECT transport_bytes FROM outbox_events WHERE payment_id=?",byte[].class,payment)).isEqualTo(bytes);
+        assertThat(count("outbox_events",payment)).isEqualTo(1);
+        assertThrows(DataAccessException.class,() -> jdbc.update("UPDATE transfer_assessments SET sender_balance_snapshot=125 WHERE payment_id=?",payment));
+        assertThat(count("ledger_journals",payment)).isZero();balances("125.00","0.00");
+    }
+
+    @ParameterizedTest @ValueSource(strings={"OUTSIDE_DOMAIN","THRESHOLD_EQUALITY"})
+    void databaseGateRejectsUnsupportedOrBoundaryLowRiskApproval(String scenario) {
+        UUID payment=accept(scenario.equals("OUTSIDE_DOMAIN") ? "101.00" : "1.00","domain").id();
+        result(payment,"LOW_RISK",scenario.equals("THRESHOLD_EQUALITY") ? "0.500000" : "0.100000","test-only-model");
+        assertThat(posting.postTransfer(sender.getId(),payment).status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(count("ledger_journals",payment)).isZero();balances("100.00","0.00");
+    }
+
+    @Test void recipientSnapshotPreservesMaximumDecimalPrecision() {
+        authenticate(admin.getId(),"ADMIN");funding.fund(admin.getId(),destination,new BigDecimal("99999999999999999.99"),"maximum-recipient");
+        authenticate(sender.getId(),"CUSTOMER");UUID payment=accept("0.01","maximum-snapshot").id();
+        assertThat(jdbc.queryForObject("SELECT payload->>'recipientBalance' FROM outbox_events WHERE payment_id=?",String.class,payment)).isEqualTo("99999999999999999.99");
+        assertThat(count("ledger_journals",payment)).isZero();
+    }
+
+    @Test void snapshotLocksExcludeConcurrentFundingUntilAcceptanceCommit() throws Exception {
+        activate();
+        var executor=Executors.newFixedThreadPool(2);
+        var captured=new CountDownLatch(1);var release=new CountDownLatch(1);
+        try {
+            var acceptance=executor.submit(() -> new TransactionTemplate(transactions).execute(tx -> {
+                Payment payment=payments.saveAndFlush(new Payment(sender,PaymentType.TRANSFER,
+                    accounts.findById(source).orElseThrow(),accounts.findById(destination).orElseThrow(),
+                    BigDecimal.ONE,"concurrent-snapshot",new byte[32]));
+                store.prepare(payment.getId(),"test-policy",Duration.ofMinutes(5));captured.countDown();
+                try { if (!release.await(5,TimeUnit.SECONDS)) throw new IllegalStateException("Test release timeout"); }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt();throw new IllegalStateException(interrupted); }
+                return payment.getId();
+            }));
+            assertThat(captured.await(5,TimeUnit.SECONDS)).isTrue();
+            var started=new CountDownLatch(1);
+            var deposit=executor.submit(() -> {
+                authenticate(admin.getId(),"ADMIN");started.countDown();
+                try { return funding.fund(admin.getId(),source,BigDecimal.TEN,"concurrent-deposit"); }
+                finally { SecurityContextHolder.clearContext(); }
+            });
+            assertThat(started.await(5,TimeUnit.SECONDS)).isTrue();
+            assertThrows(TimeoutException.class,() -> deposit.get(150,TimeUnit.MILLISECONDS));
+            release.countDown();UUID payment=acceptance.get(5,TimeUnit.SECONDS);deposit.get(5,TimeUnit.SECONDS);
+            assertThat(jdbc.queryForObject("SELECT payload->>'senderBalance' FROM outbox_events WHERE payment_id=?",String.class,payment)).isEqualTo("100.00");
+            assertThat(jdbc.queryForObject("SELECT payload->>'recipientBalance' FROM outbox_events WHERE payment_id=?",String.class,payment)).isEqualTo("0.00");
+            balances("110.00","0.00");
+        } finally { release.countDown();executor.shutdownNow(); }
+    }
+
 }
