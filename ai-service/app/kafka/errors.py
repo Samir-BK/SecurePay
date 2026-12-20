@@ -1,0 +1,26 @@
+"""Sanitized transport failure codes; never log raw records or client exceptions."""
+from enum import StrEnum
+
+
+class KafkaFailureCode(StrEnum):
+    INVALID_REQUEST = "INVALID_REQUEST"
+    MODEL_MISMATCH = "MODEL_MISMATCH"
+    EXPIRED_REQUEST = "EXPIRED_REQUEST"
+    UNSUPPORTED_INPUT = "UNSUPPORTED_INPUT"
+    INFERENCE_FAILED = "INFERENCE_FAILED"
+    PUBLICATION_FAILED = "PUBLICATION_FAILED"
+    DELIVERY_UNCONFIRMED = "DELIVERY_UNCONFIRMED"
+    COMMIT_FAILED = "COMMIT_FAILED"
+    CONSUMPTION_FAILED = "CONSUMPTION_FAILED"
+    CONNECTION_FAILED = "CONNECTION_FAILED"
+    PROCESSING_TIMEOUT = "PROCESSING_TIMEOUT"
+    STOPPED = "STOPPED"
+    SHUTDOWN_FAILED = "SHUTDOWN_FAILED"
+    SHUTDOWN_TIMEOUT = "SHUTDOWN_TIMEOUT"
+    UNEXPECTED_FAILURE = "UNEXPECTED_FAILURE"
+
+
+class KafkaFailure(RuntimeError):
+    def __init__(self, code: KafkaFailureCode):
+        self.code = code
+        super().__init__(code.value)
