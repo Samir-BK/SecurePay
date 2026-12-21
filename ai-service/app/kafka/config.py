@@ -23,9 +23,17 @@ class KafkaSettings(BaseModel):
     metadata_timeout_seconds: float = Field(default=3, ge=0.1, le=10, allow_inf_nan=False)
     metadata_interval_seconds: float = Field(default=5, ge=0.1, le=30, allow_inf_nan=False)
     delivery_timeout_seconds: float = Field(default=10, ge=1, le=30, allow_inf_nan=False)
-    processing_timeout_seconds: float = Field(default=30, ge=2, le=60, allow_inf_nan=False)
+    processing_timeout_seconds: float = Field(default=120, ge=2, le=180, allow_inf_nan=False)
     shutdown_timeout_seconds: float = Field(default=30, ge=3, le=90, allow_inf_nan=False)
     poll_timeout_seconds: float = Field(default=0.25, ge=0.05, le=1, allow_inf_nan=False)
+
+    evaluation_max_attempts: int = Field(default=3, ge=1, le=5)
+    publication_max_attempts: int = Field(default=3, ge=1, le=5)
+    infrastructure_max_attempts: int = Field(default=3, ge=1, le=5)
+    retry_base_seconds: float = Field(default=0.5, ge=0.01, le=5, allow_inf_nan=False)
+    retry_max_seconds: float = Field(default=5, ge=0.01, le=30, allow_inf_nan=False)
+    evaluation_lease_seconds: float = Field(default=60, ge=0.1, le=180, allow_inf_nan=False)
+    publication_lease_seconds: float = Field(default=60, ge=2, le=180, allow_inf_nan=False)
 
     @field_validator("enabled", mode="before")
     @classmethod
@@ -51,6 +59,10 @@ class KafkaSettings(BaseModel):
             raise ValueError("Processing budget must exceed delivery timeout")
         if self.shutdown_timeout_seconds <= self.delivery_timeout_seconds + self.metadata_timeout_seconds + 2:
             raise ValueError("Shutdown budget must allow bounded delivery and metadata calls")
+        if self.retry_max_seconds < self.retry_base_seconds:
+            raise ValueError("Invalid retry backoff bounds")
+        if self.publication_lease_seconds <= self.delivery_timeout_seconds + 1:
+            raise ValueError("Publication lease must exceed delivery timeout")
         return self
 
     @classmethod
@@ -74,7 +86,7 @@ class KafkaSettings(BaseModel):
     def consumer_config(self):
         return {**self.common_config(), "group.id": self.group_id,
                 "enable.auto.commit": False, "enable.auto.offset.store": False,
-                "auto.offset.reset": "earliest", "isolation.level": "read_committed",
+                "auto.offset.reset": "error", "isolation.level": "read_committed",
                 "enable.partition.eof": False, "group.protocol": "classic",
                 "partition.assignment.strategy": "range", "max.poll.interval.ms": 300000,
                 "session.timeout.ms": 10000, "heartbeat.interval.ms": 3000,

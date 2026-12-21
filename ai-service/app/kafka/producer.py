@@ -1,11 +1,12 @@
 """One bounded publication at a time; only a successful delivery callback is an ack."""
 from threading import Event
 from time import monotonic
-from confluent_kafka import Producer
+from confluent_kafka import Producer, KafkaError
 from securepay_fraud.events import parse_event
 from .config import ASSESSMENT_TOPIC, KafkaSettings, SanitizedKafkaLogger, require_topic
 from .errors import KafkaFailure, KafkaFailureCode
 from .processor import PreparedAssessment
+from .dead_letter import DeadLetterEvent, DLQ_TOPIC
 
 
 class AssessmentProducer:
@@ -15,7 +16,9 @@ class AssessmentProducer:
 
     def check_connection(self):
         try:
-            require_topic(self.client.list_topics(timeout=self.settings.metadata_timeout_seconds), ASSESSMENT_TOPIC)
+            metadata = self.client.list_topics(timeout=self.settings.metadata_timeout_seconds)
+            for topic in (ASSESSMENT_TOPIC, DLQ_TOPIC):
+                require_topic(metadata, topic)
         except Exception:
             raise KafkaFailure(KafkaFailureCode.CONNECTION_FAILED) from None
 
@@ -23,13 +26,20 @@ class AssessmentProducer:
         delivered = Event()
         outcome = []
         def on_delivery(error, message):
-            outcome.append(error is None)
+            outcome.append(error)
             delivered.set()
         try:
-            parsed = parse_event(assessment.value, "assessment")
-            if str(parsed.paymentId) != assessment.key or stop.is_set():
+            if assessment.topic == ASSESSMENT_TOPIC:
+                parsed = parse_event(assessment.value, "assessment")
+                expected = str(parsed.paymentId)
+            elif assessment.topic == DLQ_TOPIC:
+                parsed = DeadLetterEvent.model_validate_json(assessment.value)
+                expected = str(parsed.paymentId or parsed.eventId)
+            else:
+                raise KafkaFailure(KafkaFailureCode.PUBLICATION_FAILED, transient=False)
+            if expected != assessment.key or stop.is_set():
                 raise KafkaFailure(KafkaFailureCode.STOPPED)
-            self.client.produce(ASSESSMENT_TOPIC, key=assessment.key.encode("utf-8"),
+            self.client.produce(assessment.topic, key=assessment.key.encode("utf-8"),
                                 value=assessment.value, on_delivery=on_delivery)
             deadline = min(deadline, monotonic() + self.settings.delivery_timeout_seconds + 1)
             while not delivered.is_set():
@@ -39,8 +49,14 @@ class AssessmentProducer:
                 if remaining <= 0:
                     raise KafkaFailure(KafkaFailureCode.DELIVERY_UNCONFIRMED)
                 self.client.poll(min(0.1, remaining))
-            if not outcome[0]:
-                raise KafkaFailure(KafkaFailureCode.PUBLICATION_FAILED)
+            if outcome[0] is not None:
+                error = outcome[0]
+                transient = True
+                if hasattr(error, 'retriable'):
+                    transient = error.retriable() or error.code() in {
+                        KafkaError._MSG_TIMED_OUT, KafkaError._TRANSPORT, KafkaError._TIMED_OUT,
+                        KafkaError._ALL_BROKERS_DOWN}
+                raise KafkaFailure(KafkaFailureCode.PUBLICATION_FAILED, transient=transient)
         except KafkaFailure:
             raise
         except Exception:

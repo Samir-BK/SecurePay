@@ -8,6 +8,10 @@ from fastapi.responses import JSONResponse
 from app.kafka.config import KafkaSettings
 from app.kafka.consumer import KafkaWorker
 from app.kafka.processor import AssessmentProcessor
+from app.kafka.retry import RetryPolicy
+from app.recovery import RecoveryCoordinator
+from app.storage.config import DatabaseSettings
+from app.storage.store import RiskStore
 from .config import Settings
 from .errors import FailureCode, FraudServiceError
 from .model_loader import load_trusted_model
@@ -32,7 +36,10 @@ class RuntimeState:
 
 
 def build_kafka_worker(kafka: KafkaSettings, predictor: Predictor, model: Settings):
-    return KafkaWorker(kafka, AssessmentProcessor(predictor, model))
+    retry = RetryPolicy(kafka.retry_base_seconds,kafka.retry_max_seconds)
+    store = RiskStore(DatabaseSettings.from_environment(),kafka,retry)
+    recovery = RecoveryCoordinator(store,AssessmentProcessor(predictor,model),kafka,retry)
+    return KafkaWorker(kafka,recovery)
 
 
 def create_app(settings: Settings | None = None, kafka_settings: KafkaSettings | None = None) -> FastAPI:

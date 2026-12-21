@@ -11,3 +11,4 @@ joblib==1.6.0
 threadpoolctl==3.8.0
 anyio==4.16.0
 confluent-kafka==2.16.1
+psycopg[binary]==3.3.4

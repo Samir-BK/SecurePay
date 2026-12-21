@@ -7,7 +7,7 @@ from uuid import UUID, uuid5
 from securepay_fraud.config import Settings
 from securepay_fraud.events import FraudAssessedV2, parse_event, wire_probability
 from securepay_fraud.predictor import Predictor
-from .config import REQUEST_TOPIC
+from .config import REQUEST_TOPIC, ASSESSMENT_TOPIC
 from .errors import KafkaFailure, KafkaFailureCode
 
 # Stable public namespace. Event identity is independent of Kafka partition/offset/process.
@@ -18,6 +18,7 @@ RESULT_NAMESPACE = UUID("b9b8c6b0-6aa6-4b13-87b4-495207eac534")
 class PreparedAssessment:
     key: str
     value: bytes
+    topic: str = ASSESSMENT_TOPIC
 
 
 class AssessmentProcessor:
