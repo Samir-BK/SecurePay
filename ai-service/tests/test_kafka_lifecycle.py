@@ -73,3 +73,13 @@ def test_model_readiness_does_not_block_behind_inflight_inference(bundle_factory
         finally:
             release.set()
             inference.result(timeout=2)
+
+
+def test_enabled_kafka_without_risk_credentials_is_live_but_unready(artifact,monkeypatch):
+    import os
+    for name in list(os.environ):
+        if name.startswith('FRAUD_DB_'):monkeypatch.delenv(name)
+    settings=KafkaSettings(enabled=True,bootstrap_servers='127.0.0.1:1')
+    with TestClient(main.create_app(artifact,settings)) as client:
+        assert client.get('/health').status_code==200
+        assert client.get('/ready').status_code==503

@@ -3,7 +3,7 @@ from threading import Event
 from time import monotonic, sleep
 from types import SimpleNamespace
 import pytest
-from confluent_kafka import TopicPartition
+from confluent_kafka import TopicPartition, OFFSET_INVALID
 from app.kafka.config import REQUEST_TOPIC, ASSESSMENT_TOPIC, KafkaSettings
 from app.kafka.consumer import KafkaWorker
 from app.kafka.errors import KafkaFailure, KafkaFailureCode
@@ -44,6 +44,15 @@ class FakeConsumer:
         self.assigned = False
         self.metadata_failure = False
         self.config = None
+
+    def committed(self, partitions, timeout):
+        return [TopicPartition(p.topic,p.partition,OFFSET_INVALID) for p in partitions]
+
+    def get_watermark_offsets(self, partition, timeout, cached):
+        return (0,100000)
+
+    def assign(self, partitions):
+        self.positions=partitions
 
     def subscribe(self, topics, **callbacks):
         self.callbacks = callbacks
@@ -98,8 +107,18 @@ class FakePublisher:
 
 class FakeProcessor:
     def __init__(self, trace, fail_at=None):
+        self.ready = True
         self.trace, self.fail_at = trace, fail_at
         self.values = []
+    def check_connection(self, stop, deadline): pass
+    def drain_one(self, producer, stop, deadline): pass
+    def handle(self, topic, partition, offset, key, value, producer, stop, deadline):
+        assessment = self.process(topic,key,value)
+        if stop.is_set(): return
+        import app.kafka.consumer as consumer_module
+        if consumer_module.monotonic() >= deadline:
+            raise KafkaFailure(KafkaFailureCode.PROCESSING_TIMEOUT)
+        producer.publish(assessment,stop,deadline)
     def process(self, topic, key, value):
         self.values.append(value)
         if value == self.fail_at:
@@ -115,7 +134,8 @@ def worker_factory(messages, *, invalid=None, publication_failure=False, commit_
     processor = FakeProcessor(trace, invalid)
     settings = KafkaSettings(enabled=True, bootstrap_servers="localhost:12345", metadata_interval_seconds=0.1,
                              metadata_timeout_seconds=0.1, delivery_timeout_seconds=1,
-                             processing_timeout_seconds=5, shutdown_timeout_seconds=5, poll_timeout_seconds=0.05)
+                             processing_timeout_seconds=5, shutdown_timeout_seconds=5, poll_timeout_seconds=0.05,
+                             retry_base_seconds=0.01,retry_max_seconds=0.02)
     def client(config, **kwargs):
         consumer.config = config
         return consumer
@@ -266,3 +286,25 @@ def test_stop_before_start_never_creates_clients():
     with pytest.raises(RuntimeError):
         worker.start()
     assert consumer.config is None
+
+
+@pytest.mark.parametrize("cursor", [1,101])
+def test_out_of_range_committed_cursor_cannot_jump_or_process(cursor,monkeypatch):
+    worker,consumer,publisher,processor,trace=worker_factory([Message(50)])
+    monkeypatch.setattr(consumer,"committed",lambda partitions,timeout:[TopicPartition(p.topic,p.partition,cursor) for p in partitions])
+    monkeypatch.setattr(consumer,"get_watermark_offsets",lambda *args,**kwargs:(10,100))
+    worker.start()
+    until(lambda:consumer.closed)
+    assert worker.stop()
+    assert consumer.commits==[] and processor.values==[]
+    assert worker.failure_code==KafkaFailureCode.CONSUMPTION_FAILED
+
+
+def test_new_group_starts_explicitly_at_retained_low_watermark(monkeypatch):
+    worker,consumer,publisher,processor,trace=worker_factory([])
+    monkeypatch.setattr(consumer,"get_watermark_offsets",lambda *args,**kwargs:(10,100))
+    worker.start()
+    try:
+        until(lambda:worker.ready)
+        assert all(position.offset==10 for position in consumer.positions)
+    finally:assert worker.stop()

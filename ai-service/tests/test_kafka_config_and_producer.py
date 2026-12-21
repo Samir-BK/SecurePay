@@ -14,7 +14,7 @@ def test_client_defaults_preserve_delivery_and_offset_guarantees():
     consumer, producer = settings.consumer_config(), settings.producer_config()
     assert consumer["enable.auto.commit"] is False
     assert consumer["enable.auto.offset.store"] is False
-    assert consumer["auto.offset.reset"] == "earliest"
+    assert consumer["auto.offset.reset"] == "error"
     assert consumer["isolation.level"] == "read_committed"
     assert consumer["group.id"] != "securepay-fraud-results-v1"
     assert producer["enable.idempotence"] is True
@@ -107,3 +107,20 @@ def test_shutdown_does_not_enqueue_new_publication(processor_factory, kafka_requ
     client.flush_result = 1
     with pytest.raises(KafkaFailure):
         producer.close()
+
+
+@pytest.mark.parametrize('code,transient',[('MSG_SIZE_TOO_LARGE',False),('_MSG_TIMED_OUT',True)])
+def test_native_delivery_errors_distinguish_permanent_and_transient_failures(processor_factory,kafka_request,code,transient):
+    from confluent_kafka import KafkaError
+    processor,_=processor_factory()
+    client=FakeProducerClient()
+    def failure(timeout):
+        if client.callback:
+            callback,client.callback=client.callback,None
+            callback(KafkaError(getattr(KafkaError,code),'private-test-sentinel'),None)
+    client.poll=failure
+    producer=AssessmentProducer(KafkaSettings(),lambda config,**kwargs:client)
+    with pytest.raises(KafkaFailure) as failed:
+        producer.publish(process(processor,kafka_request),Event(),monotonic()+1)
+    assert failed.value.transient is transient
+    assert 'private-test-sentinel' not in str(failed.value)
