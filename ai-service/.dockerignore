@@ -1,0 +1,8 @@
+**
+!requirements.txt
+!app/
+!app/**
+!securepay_fraud/
+!securepay_fraud/**
+**/__pycache__/
+**/*.pyc
