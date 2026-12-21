@@ -159,3 +159,12 @@ then the worker halts unready for intervention without processing later offsets.
 uncertainty for an existing assessment remains a delivery hold, never a substitute dead letter.
 Known committed offset gaps fail closed; only unset groups explicitly start at retained low
 watermarks. See the recovery guide for exact guarantees, retry settings and management CLI.
+
+## Container runtime
+
+The optional root Compose `fraud` profile provides a non-root read-only runtime,
+a separate risk PostgreSQL volume and a privileged-credential-isolated migration job.
+Model files are selected explicitly and mounted read-only; integrity checks remain
+mandatory. No HTTP or risk database ports are published, and Java async admission
+remains disabled. Follow [container setup and verification](../docs/fraud-container-operations.md)
+for external secret files, existing topic provisioning and isolated smoke tests.
