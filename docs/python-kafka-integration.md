@@ -186,3 +186,10 @@ not a fresh backend regression run for this Python-only milestone.
 
 Reference: [Confluent Python client API](https://docs.confluent.io/platform/current/clients/confluent-kafka-python/html/index.html)
 and [librdkafka configuration](https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md).
+
+## Real-model end-to-end qualification
+
+The [Phase 7 integration review](phase-7-integration-review.md) records the current
+disposable Spring HTTP/Kafka/containerized-model and asynchronous browser evidence,
+including cross-service financial reconciliation. It supplements the transport/storage
+regressions without enabling default admission or supplying a live policy seed.
