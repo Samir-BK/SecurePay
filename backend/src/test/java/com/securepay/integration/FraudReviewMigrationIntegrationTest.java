@@ -83,4 +83,22 @@ class FraudReviewMigrationIntegrationTest {
         assertThat(f.jdbc().queryForObject("SELECT status FROM payments",String.class)).isEqualTo("PENDING");
         assertThat(Flyway.configure().dataSource(f.ds()).target("8").load().info().current().getVersion().getVersion()).isEqualTo("8");
     }
+    @Test void v10NeverEnqueuesHistoricalMetadataOnlyApprovalsOrRewritesTheirAudit() {
+        var f=before(false,true);var jdbc=f.jdbc();
+        Flyway.configure().dataSource(f.ds()).target("9").load().migrate();
+        UUID actor=jdbc.queryForObject("SELECT initiated_by FROM payments",UUID.class);
+        jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?",actor);
+        jdbc.update("UPDATE fraud_reviews SET status='APPROVED',reviewer_id=?,justification='Historical metadata only',version=version+1",actor);
+        var identity=jdbc.queryForList("SELECT id,action,justification FROM audit_logs ORDER BY recorded_at,id");
+        byte[] before=jdbc.queryForObject("SELECT transport_bytes FROM outbox_events",byte[].class);
+        Flyway.configure().dataSource(f.ds()).load().migrate();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fraud_review_executions",Long.class)).isZero();
+        assertThat(jdbc.queryForList("SELECT id,action,justification FROM audit_logs ORDER BY recorded_at,id")).isEqualTo(identity);
+        assertThat(jdbc.queryForObject("SELECT transport_bytes FROM outbox_events",byte[].class)).isEqualTo(before);
+        new TransactionTemplate(new DataSourceTransactionManager(f.ds())).executeWithoutResult(tx ->
+            assertThat(jdbc.queryForObject("SELECT consume_transfer_assessment(?)",Boolean.class,f.payment())).isFalse());
+        assertThat(jdbc.queryForObject("SELECT status FROM payments",String.class)).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ledger_journals",Long.class)).isZero();
+    }
+
 }
