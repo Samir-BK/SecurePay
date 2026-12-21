@@ -421,3 +421,11 @@ disposable harness verifies genuine low-risk posting, high-risk review holds, du
 concurrent spending, failures/recovery and zero financial reconciliation mismatches.
 It alone enables admission for its private test database; default admission stays off.
 No live cutover or Phase 8 review release is authorized.
+
+### Phase 8 review and audit foundation
+
+Milestones 8.1/8.2 add a forward-only V9 review/audit schema, automatic pending review
+creation from accepted REVIEW_REQUIRED assessments and protected append-only history.
+Review status is separate from payment status; no decision execution, new REST route,
+frontend review UI or asynchronous activation is supplied. See [schema, relationships
+and transaction boundaries](docs/fraud-review-architecture.md) and [current milestone](PLAN.md#current-milestone--phase-81--82).

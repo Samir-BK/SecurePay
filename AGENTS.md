@@ -23,7 +23,7 @@ SecurePay is an educational, simulated payment processing platform and full-stac
 - Acceptance commits a durable PENDING intent independently using REQUIRES_NEW. Default synchronous mode creates no request event; async mode atomically creates the workflow, assessment snapshot and PaymentRequested.v2 outbox event with immutable pre-execution balances. Posting/rejection occurs in a separate transaction. Completed posting atomically updates balances, journal/entries, payment status and its outbox event; durable rejection changes status and records an event without a financial journal.
 - Preserve deterministic posting locks: payment, then shared user rows in PostgreSQL UUID order, then account rows in UUID order. Transfer acceptance also orders shared account locks before foreign-key checks. Keep bounded deadlock/serialization retries, optimistic versions, ownership checks and database constraints.
 - Preserve actor/payment-type-scoped idempotency, canonical request fingerprints and original keys/payloads on retries. Conflicting reuse must not post money. Never silently retry an uncertain payment with a new key. Account creation has no backend idempotency contract; do not assume exactly-once creation after a lost response.
-- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
+- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8/V9. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
 
 - V8 captures both account balances under ordered shared locks in the acceptance transaction. New v2 requests/results retain existing topic names with explicit schema versions; missing v1 snapshots never default to zero or authorize new posting. LOW_RISK requires an eligible TRANSFER snapshot (`amount <= sender_balance`) and a score strictly below the matched policy threshold; equality requires review. See [current contracts](docs/payment-fraud-event-contracts.md).
 
@@ -59,3 +59,15 @@ SecurePay is an educational, simulated payment processing platform and full-stac
 6. Report changed files, design decisions, test commands/results, confirmed fixes, limitations and any skipped checks. Distinguish observed results, source-based inferences and remaining manual verification.
 
 Leave changes uncommitted and unstaged unless explicitly instructed otherwise. Do not stage, commit, push, create a PR or merge as part of implementation milestones by default. Perform separately requested Git operations only within the user's explicit authorization.
+
+## Phase 8 review/audit foundation
+
+V9 adds assessment-correlated `fraud_reviews` and append-only canonical `audit_logs`.
+Accepted REVIEW_REQUIRED processing creates pending review/audit metadata atomically;
+backfill records migration-time pending discovery without inventing historical decisions.
+Final review metadata is immutable and independent of payment status. The audit service
+joins the caller transaction, never an independent commit or fabricated user context.
+No approval/rejection command, financial release, API or frontend is implemented in 8.1/8.2.
+Later decisions must derive the reviewer from authentication, preserve lock ordering and
+all financial/fraud gates, and never rewrite the original ML outcome or treat APPROVED
+metadata alone as permission to post. See [review architecture](docs/fraud-review-architecture.md).

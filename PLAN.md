@@ -1,6 +1,28 @@
 # SecurePay — Development Plan
 
-## Current checkpoint
+## Current milestone — Phase 8.1 / 8.2
+
+Work is on `feature/fraud-review-audit`. The [review/audit architecture](docs/fraud-review-architecture.md)
+adds forward-only V9, one assessment-correlated review per payment, independent
+PENDING/APPROVED/REJECTED metadata and append-only canonical audits. Automatic creation
+joins accepted REVIEW_REQUIRED processing; migration backfills only evidence-backed
+pending metadata, never historical decisions. Entities/enums, narrow repositories and a
+MANDATORY transaction-joining audit persistence service preserve package-by-layer design.
+
+No approval/rejection business commands, financial release, REST or frontend review
+functionality is implemented. V1–V8, ML evidence, payment idempotency, ledger guards,
+funding and default-disabled asynchronous admission are preserved. **Fresh verification (2026-12-21): 29 targeted tests and the full backend suite of
+561 tests in 44 classes passed, zero failures/errors/skips.** The late-binding ordering
+regression was reproduced and fixed with commit-time automatic creation. Legacy/v2
+backfill, unsafe-history refusal, rollback, concurrent duplicate/final metadata writes
+and append-only guards passed. Existing JVM agent warnings were retained; frontend,
+Python and browser checks were not repeated because those layers/contracts are unchanged.
+Applied V1–V8 checksums, model/notebook files and default flags are preserved. Changes
+remain uncommitted and unstaged.
+The baseline below predates the separately finalized Phase 7 documentation; it is retained
+as historical evidence rather than merged/rewritten by this narrowly scoped milestone.
+
+## Historical baseline checkpoint
 
 As of **2026-12-18**, Phases 1–6 are implemented within their agreed educational scope. `main` at **410eceb** includes the frontend implementation (PR #1) and finalization documentation (PR #2); the verified documentation baseline was committed as **410eceb**. **Phase 6 (6.1–6.8) is complete** on `feature/event-driven-payments`: Kafka transport, guarded async acceptance, validated result consumption/deduplication, bounded recovery, audited redrive, observability and end-to-end integrity evidence. See [completion report](docs/phase-6-completion.md). Default synchronous behavior remains unchanged; asynchronous admission stays disabled. Phase 7 real scorer/risk-service work and live cutover remain separate later approvals. Inspect branch and working tree before later work.
 
