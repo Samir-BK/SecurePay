@@ -185,3 +185,11 @@ Python dependencies are resolver-selected, not a complete hash-locked supply cha
 No public prediction endpoint, monitoring stack or MLflow runtime dependency is added.
 At-least-once publication can duplicate broker messages; database durability and
 consumer deduplication remain essential. No backend admission or live cutover is approved.
+
+## Full-payment controlled activation test
+
+The [Phase 7 integration review](phase-7-integration-review.md) documents the separate
+`verify-payment-lifecycle.py --browser` harness. It adds a disposable financial database,
+actual Spring HTTP/topic provisioning and real frontend testing to the container
+foundation. Activation is scoped to that test database; it never reverses the one-way
+gate or authorizes shared/live cutover. Follow the documented pause-only rollback safeguards.
