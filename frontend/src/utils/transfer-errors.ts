@@ -33,6 +33,7 @@ export function transferError(error: unknown) {
 }
 export function rejectionMessage(code: string | null) {
   const messages: Record<string, string> = {
+    FRAUD_REVIEW_REJECTED: 'An administrator rejected this payment after fraud review.',
     INSUFFICIENT_FUNDS: 'The source account has insufficient funds.',
     ACCOUNT_NOT_ACTIVE: 'An account is no longer active.',
     OWNER_NOT_ELIGIBLE: 'An account owner is no longer eligible.',
