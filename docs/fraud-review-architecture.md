@@ -1,5 +1,14 @@
 # Fraud review and audit foundation — Phase 8.1 / 8.2
 
+**Current REST extension:** [Phase 8.4 API contracts](fraud-review-api.md) expose the
+existing decision service and safe investigation/audit reads; this document retains
+its original milestone scope. No frontend or admission activation is added.
+
+**Current extension:** [Phase 8.3 decision commands](fraud-review-decisions.md) now add
+current-admin decision authorization, post-commit approval posting and durable recovery.
+This document retains the V9/8.1–8.2 foundation scope; V10 extends its execution authority
+without changing V9 or original ML evidence. No REST/UI or admission activation is added.
+
 This milestone adds review persistence and audit guarantees on `feature/fraud-review-audit`.
 It does not add decision execution, REST endpoints, frontend review UI, approval of a
 high-risk transfer, a model/policy seed or asynchronous activation. Existing ML evidence,

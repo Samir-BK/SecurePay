@@ -429,3 +429,21 @@ creation from accepted REVIEW_REQUIRED assessments and protected append-only his
 Review status is separate from payment status; no decision execution, new REST route,
 frontend review UI or asynchronous activation is supplied. See [schema, relationships
 and transaction boundaries](docs/fraud-review-architecture.md) and [current milestone](PLAN.md#current-milestone--phase-81--82).
+
+### Phase 8.3 review decisions
+
+Administrator-only service commands now approve or reject reviews with validated
+justification, current database eligibility, irreversible decisions and identical-retry
+handling. Approval commits before shared-engine posting; rejection commits atomically
+with its audit, terminal payment and outbox. V10 adds durable execution authority and
+reuses the existing recovery worker without changing ML verdicts. There are no decision
+REST/frontend features or default admission changes. See [decision transactions and
+recovery safeguards](docs/fraud-review-decisions.md).
+
+### Phase 8.4 — administrator review API
+
+The [fraud review API contract](docs/fraud-review-api.md) documents ADMIN-only review
+queue/details, approve/reject commands and paginated canonical audit history. Responses
+distinguish a final review decision from payment completion and preserve original ML
+evidence. Typed filters, bounded deterministic pagination, safe DTOs and existing JWT
+security are retained. No frontend or default asynchronous activation is included.

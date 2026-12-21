@@ -23,7 +23,7 @@ SecurePay is an educational, simulated payment processing platform and full-stac
 - Acceptance commits a durable PENDING intent independently using REQUIRES_NEW. Default synchronous mode creates no request event; async mode atomically creates the workflow, assessment snapshot and PaymentRequested.v2 outbox event with immutable pre-execution balances. Posting/rejection occurs in a separate transaction. Completed posting atomically updates balances, journal/entries, payment status and its outbox event; durable rejection changes status and records an event without a financial journal.
 - Preserve deterministic posting locks: payment, then shared user rows in PostgreSQL UUID order, then account rows in UUID order. Transfer acceptance also orders shared account locks before foreign-key checks. Keep bounded deadlock/serialization retries, optimistic versions, ownership checks and database constraints.
 - Preserve actor/payment-type-scoped idempotency, canonical request fingerprints and original keys/payloads on retries. Conflicting reuse must not post money. Never silently retry an uncertain payment with a new key. Account creation has no backend idempotency contract; do not assume exactly-once creation after a lost response.
-- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8/V9. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
+- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8/V9/V10. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
 
 - V8 captures both account balances under ordered shared locks in the acceptance transaction. New v2 requests/results retain existing topic names with explicit schema versions; missing v1 snapshots never default to zero or authorize new posting. LOW_RISK requires an eligible TRANSFER snapshot (`amount <= sender_balance`) and a score strictly below the matched policy threshold; equality requires review. See [current contracts](docs/payment-fraud-event-contracts.md).
 
@@ -71,3 +71,25 @@ No approval/rejection command, financial release, API or frontend is implemented
 Later decisions must derive the reviewer from authentication, preserve lock ordering and
 all financial/fraud gates, and never rewrite the original ML outcome or treat APPROVED
 metadata alone as permission to post. See [review architecture](docs/fraud-review-architecture.md).
+
+## Phase 8.3 decision execution
+
+FraudReviewService derives the operator from authentication and revalidates current
+ACTIVE/ADMIN eligibility under globally ordered locks. Approval/audit/execution intent
+commits before posting; rejection/audit/terminal payment/outbox commits atomically with
+no journal. V10 keeps ML REVIEW_REQUIRED evidence and the original RECORDED inbox immutable;
+human authorization is a separate canonical-audit-linked execution intent, never a fake
+LOW_RISK verdict. Metadata-only historical approvals are not automatically actionable.
+Recovery uses the existing bounded worker and shared posting engine, preserves final
+decisions/budgets/leases, and cannot bypass pending/rejected/held reviews, current
+eligibility, original deadlines, policy or financial checks. No decision REST/frontend
+or default admission change is implemented. See [decision architecture](docs/fraud-review-decisions.md).
+
+## Phase 8.4 review API
+
+The five ADMIN-only endpoints under `/api/admin/fraud-reviews` and `/api/admin/audit-logs`
+delegate decisions to the existing service. Reads enforce current ACTIVE/ADMIN eligibility,
+explicit safe DTOs, no-store responses, typed filters and bounded deterministic pagination.
+Review APPROVED and execution DONE must never be treated as payment COMPLETED. Original
+ML evidence and financial gates remain unchanged; no default admission activation or
+frontend is added. See [API contracts](docs/fraud-review-api.md).
