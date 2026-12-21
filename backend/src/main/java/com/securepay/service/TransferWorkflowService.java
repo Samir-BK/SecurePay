@@ -22,5 +22,7 @@ public class TransferWorkflowService {
     public boolean gated(UUID payment) { return store.gated(payment); }
     public void create(UUID payment) { store.prepare(payment,properties.policyVersion(),properties.assessmentTimeout()); }
     public boolean preparePosting(UUID payment) { return store.consume(payment); }
+    public UUID approvedReviewer(UUID payment) { return store.approvedReviewer(payment); }
+    public boolean prepareReviewRejection(UUID payment) { return store.consumeReviewRejection(payment); }
     public void finish(UUID payment,String status) { store.finish(payment,status); }
 }
