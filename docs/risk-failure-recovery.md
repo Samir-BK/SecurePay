@@ -269,3 +269,10 @@ future operational work. PostgreSQL restart/restore and authenticated/TLS cluste
 qualification remain separate from this disposable local test evidence.
 
 Reference: [Psycopg transaction contexts](https://www.psycopg.org/psycopg3/docs/basic/transactions.html).
+
+## Optional container deployment
+
+The [container operating guide](fraud-container-operations.md) covers the opt-in Compose
+profile, separate database/role bootstrap, external file secrets, migration job and
+read-only model selection. Container recreation preserves the existing assessment and
+delivery guarantees; it never grants permission to bypass a hold or reset offsets.
