@@ -1,13 +1,19 @@
 # Python Kafka integration — Milestone 7.9.2
 
+**Current 7.9.3 checkpoint:** [durable recovery](risk-failure-recovery.md) now requires
+separate risk PostgreSQL for enabled transport. It adds persisted first results, fenced
+outbox delivery, durable bounded retries, safe DLQ and audited intervention. Admission
+remains disabled. The original 7.9.2 evidence below is historical; current failure and
+storage behavior is described in the recovery guide.
+
 The fraud service can now consume v2 payment requests and publish v2 assessments using
 `confluent-kafka==2.16.1` (the tested wheel bundles librdkafka 2.16.0). Transport is opt-in
 and **disabled by default**. It does not enable Java asynchronous admission, seed a policy,
 change a payment API or write financial data. The verified model is loaded once per
 application process using the existing SHA-pinned startup loader. MLflow remains outside runtime.
 
-This is a fail-stop integration foundation. Durable risk jobs/results, comprehensive retry,
-recovery and dead-letter handling are deferred to 7.9.3. No live cutover is approved here.
+The original 7.9.2 implementation was fail-stop. Current 7.9.3 adds risk-owned durable
+results, bounded retries, safe dead letters and audited recovery. No live cutover is approved here.
 
 ## Flow and code
 
@@ -81,8 +87,9 @@ This is **at-least-once**, not exactly-once transport or an atomic input/output 
 A crash after delivery and before offset commit can publish a duplicate. With the same
 pinned artifact/runtime and input, IDs and result bytes remain identical for backend inbox
 deduplication. Model/policy mismatch stops processing instead of rewriting an assessment.
-There is no durable Python result store yet; cross-platform numerical determinism, corrupted
-input conflicts and recovery after deadline expiry require the 7.9.3 persistence/recovery work.
+The 7.9.3 risk PostgreSQL store now freezes the first result before publication; replay
+reads those original bytes instead of recomputing under another model/runtime. Expired or
+ineligible unassessed work requires upstream controlled reassessment; there is no deadline rewrite.
 
 ## Configuration and running
 
@@ -116,7 +123,7 @@ alone cannot change the database cutover, create requests or approve ledger post
 | `FRAUD_KAFKA_METADATA_TIMEOUT_SECONDS`                   | `3`, bounded 0.1–10                                                                        |
 | `FRAUD_KAFKA_METADATA_INTERVAL_SECONDS`                  | `5`, bounded 0.1–30                                                                        |
 | `FRAUD_KAFKA_DELIVERY_TIMEOUT_SECONDS`                   | `10`, bounded 1–30                                                                         |
-| `FRAUD_KAFKA_PROCESSING_TIMEOUT_SECONDS`                 | `30`, bounded 2–60, must exceed delivery timeout + 1                                       |
+| `FRAUD_KAFKA_PROCESSING_TIMEOUT_SECONDS`                 | `120`, bounded 2–180, must exceed delivery timeout + 1                                     |
 | `FRAUD_KAFKA_SHUTDOWN_TIMEOUT_SECONDS`                   | `30`, bounded 3–90, must exceed delivery + metadata timeout + 2                            |
 | `FRAUD_KAFKA_POLL_TIMEOUT_SECONDS`                       | `0.25`, bounded 0.05–1                                                                     |
 
@@ -137,7 +144,9 @@ Broker checks run in the Kafka thread; HTTP readiness reads cached state. A work
 is latched: repair the cause and restart using the **same consumer group**, original request,
 model and policy. Do not reset offsets, switch groups to bypass a bad record, rewrite its
 identity or replace an uncertain payment with a new financial intent. Legacy v1, malformed,
-expired and unsupported records conservatively block the worker pending 7.9.3 handling.
+expired and unsupported records now get durable safe DLQ handling. Their input can commit
+only after confirmed disposition, then the worker halts unready for intervention. An
+existing unconfirmed assessment stays held, never converted into a substitute dead letter.
 
 Shutdown signals the worker, stops new processing, suppresses commits for interrupted work,
 closes the consumer with auto commits disabled and drains the bounded producer queue.

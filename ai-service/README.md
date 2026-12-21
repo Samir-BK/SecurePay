@@ -14,7 +14,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Production installation needs only `requirements.txt`. Dependencies are pinned to the serialization/runtime versions used by the existing verified model, including scikit-learn 1.10.0, NumPy 2.5.5, pandas 3.1.2 and joblib 1.6.0. FastAPI, Pydantic, Uvicorn and confluent-kafka 2.16.1 are pinned too; real Kafka 4.4.0 interoperability is tested. MLflow is deliberately absent: neither startup nor prediction contacts a registry, discovers a candidate alias, trains or downloads a model. Review compatibility and rerun tests before changing these pins.
+Production installation needs only `requirements.txt`. Dependencies are pinned to the serialization/runtime versions used by the existing verified model, including scikit-learn 1.10.0, NumPy 2.5.5, pandas 3.1.2 and joblib 1.6.0. FastAPI, Pydantic, Uvicorn, confluent-kafka 2.16.1 and psycopg[binary] 3.3.4 are pinned too; real Kafka 4.4.0 interoperability is tested. MLflow is deliberately absent: neither startup nor prediction contacts a registry, discovers a candidate alias, trains or downloads a model. Review compatibility and rerun tests before changing these pins.
 
 Model artifacts are preserved in `../ml/artifacts/`; this directory does not copy, modify or regenerate them. Model binaries may be absent from a fresh clone. Provision the independently reviewed artifact and its metadata before starting the service.
 
@@ -92,7 +92,9 @@ A low-risk score is not a payment authorization. Ownership, current eligibility,
 
 ```text
 ai-service/
-  app/kafka/         # Opt-in consumer, producer, processor, settings and failure codes
+  app/kafka/         # Durable consumer/producer, processor, retries and safe diagnostic contracts
+  app/storage/       # Dedicated PostgreSQL store, versioned migrations and audited intervention CLI
+  app/recovery.py    # Persistence-before-publication and bounded recovery orchestration
   securepay_fraud/
     config.py        # Explicit environment configuration and approved constants
     schemas.py       # Validated monetary features, internal result and health schemas
@@ -113,7 +115,7 @@ Tests use disposable small fitted models, not retraining or modifying the verifi
 
 ## Limitations
 
-The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. Milestone 7.9.1 adds [versioned event schemas](../docs/payment-fraud-event-contracts.md) and shared Java/Python contract tests. Opt-in Kafka transport is implemented; durable risk assessment persistence, comprehensive recovery/DLQ, a network inference API, runtime MLflow dependency and an admission switch remain absent. The Python foundation does not execute payments or enable asynchronous admission; the backend contract and fraud-gate extensions are documented separately. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
+The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. Milestone 7.9.1 adds [versioned event schemas](../docs/payment-fraud-event-contracts.md) and shared Java/Python contract tests. Opt-in Kafka transport is implemented; durable risk-only assessment persistence, bounded retries, safe DLQ and audited recovery are implemented in 7.9.3. A public inference API, runtime MLflow dependency, live cutover and high-risk review release remain absent. The Python foundation does not execute payments or enable asynchronous admission; the backend contract and fraud-gate extensions are documented separately. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
 
 Milestone 7.9.1 contract tests read the shared JSON fixtures in
 `../backend/src/test/resources/contracts/`; run from a repository checkout. Use
@@ -122,7 +124,7 @@ Legacy v1 events are explicitly unsupported by this Python runtime; missing snap
 never receive default balances. See the contract guide for probability encoding,
 request/result correlation and deployment boundaries.
 
-## Kafka transport (7.9.2)
+## Kafka transport and durable recovery (7.9.2–7.9.3)
 
 See the [Kafka integration guide](../docs/python-kafka-integration.md) for environment
 variables, deterministic event identity, the logical timestamp anchor, offset ordering,
@@ -131,7 +133,7 @@ bootstrap servers and pre-provisioned existing request/result topics are require
 enabled. The consumer processes one request at a time and commits only its exact next
 offset after a positive producer delivery callback. It stops unready on failure instead
 of skipping a message or generating a fallback approval. This is at-least-once delivery;
-durable results and comprehensive failure recovery belong to 7.9.3.
+7.9.3 now adds immutable risk PostgreSQL results/outbox, durable budgets and safe DLQ recovery. See the [recovery guide](../docs/risk-failure-recovery.md).
 
 ```sh
 python -m pytest -q                 # Unit suite; no running Kafka required
@@ -143,3 +145,17 @@ Integration uses the existing pinned broker image and development-only Docker SD
 random owned containers and unused localhost ports. It does not contact the development
 broker, modify a database or enable asynchronous admission. Tests require the repository's
 shared backend JSON fixtures. Missing Docker is an integration-test error, not a skip.
+
+Kafka enablement now **requires a separately provisioned/migrated risk PostgreSQL database
+and application credentials**. Standalone model health with Kafka disabled needs no database.
+Follow [risk setup and migrations](../docs/risk-failure-recovery.md) before enabling transport;
+never reuse the Java database or supply management credentials to the service. Run risk
+migrations explicitly with `python -m app.storage.migrate`; the runtime only verifies them.
+
+The first serialized assessment commits before publication and is reused across redelivery,
+concurrent workers, restarts and model changes. Invalid input stores safe hashes/pointers,
+not raw malformed bodies. Confirmed DLQ disposition can acknowledge that current record,
+then the worker halts unready for intervention without processing later offsets. Publication
+uncertainty for an existing assessment remains a delivery hold, never a substitute dead letter.
+Known committed offset gaps fail closed; only unset groups explicitly start at retained low
+watermarks. See the recovery guide for exact guarantees, retry settings and management CLI.

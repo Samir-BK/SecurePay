@@ -5,7 +5,8 @@ balance snapshots and an echoed policy threshold. Historical v1 bytes/IDs are re
 snapshot-less requests cannot authorize new posting and threshold equality requires review.
 See [current event contracts and migration](payment-fraud-event-contracts.md). The v1 examples
 and Phase 6 evidence below remain historical. Admission stays disabled. [Milestone 7.9.2](python-kafka-integration.md)
-adds opt-in Python Kafka transport; durable risk recovery remains future work.
+adds opt-in Python Kafka transport; [7.9.3 risk recovery](risk-failure-recovery.md) now adds
+dedicated PostgreSQL persistence, retries and safe dead letters. Live cutover remains off.
 
 **Status: implemented Phase 6 backend reference; finalized 2026-12-18.** The original
 6.1 design was prepared against `410eceb` on 2026-12-17. Milestones 6.1–6.8 are complete;

@@ -395,7 +395,9 @@ and [v2 event contracts with acceptance balance snapshots](docs/payment-fraud-ev
 Forward-only V8 preserves V1–V7 and historical event bytes; unsupported model inputs and
 threshold-equality low-risk decisions cannot authorize new posting. [Milestone 7.9.2](docs/python-kafka-integration.md) adds an opt-in Python Kafka assessor
 with confirmed delivery before explicit request-offset commits. Its default is off;
-durable risk recovery, deployment qualification and live asynchronous cutover remain future work. Phase 8 adds authorized review; Phases 9–10
+[Milestone 7.9.3](docs/risk-failure-recovery.md) adds separate risk PostgreSQL, immutable
+assessment storage, retries, safe dead letters and audited intervention. Deployment
+qualification, reassessment/review release and live asynchronous cutover remain future work. Phase 8 adds authorized review; Phases 9–10
 cover hardening and deployment. Operator tooling, secure replicated Kafka and production
 alerting remain future work.
 

@@ -1,5 +1,10 @@
 # Payment and fraud event contracts — Milestone 7.9.1
 
+**7.9.3 update:** [risk-owned PostgreSQL recovery](risk-failure-recovery.md) now persists
+original assessment bytes before publication, freezes event/hash identities and supplies
+safe request dead letters. Business v2 schemas and backend financial behavior are unchanged;
+Python never accesses the financial database and admission stays disabled.
+
 **7.9.2 update:** [opt-in Python Kafka transport](python-kafka-integration.md) now implements
 these unchanged v2 schemas. It uses deterministic result identity/bytes and the request's
 logical timestamp anchor; asynchronous admission remains disabled. The original 7.9.1
