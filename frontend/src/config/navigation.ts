@@ -2,6 +2,7 @@ import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined'
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined'
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined'
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined'
+import PolicyOutlinedIcon from '@mui/icons-material/PolicyOutlined'
 import AddCardOutlinedIcon from '@mui/icons-material/AddCardOutlined'
 import type { WorkspaceKind } from '@/types/ui'
 
@@ -21,5 +22,7 @@ export const navigation: Record<WorkspaceKind, NavigationItem[]> = {
   admin: [
     { label: 'Dashboard', path: '/admin/dashboard', icon: DashboardOutlinedIcon },
     { label: 'Funding', path: '/admin/funding', icon: AddCardOutlinedIcon },
+    { label: 'Fraud reviews', path: '/admin/fraud-reviews', icon: PolicyOutlinedIcon },
+    { label: 'Audit history', path: '/admin/audit-logs', icon: ReceiptLongOutlinedIcon },
   ],
 }
