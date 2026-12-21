@@ -64,6 +64,114 @@ services:
       retries: 10
       start_period: 20s
 
+  # Opt-in risk infrastructure; does not activate Java asynchronous admission.
+  risk-postgres:
+    profiles: [fraud]
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: securepay_risk
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/risk_admin_password
+    secrets: [risk_admin_password, risk_app_password, risk_migrator_password]
+    volumes:
+      - risk_postgres_data:/var/lib/postgresql/data
+      - ./ai-service/docker/initialize-risk.sql:/docker-entrypoint-initdb.d/10-risk.sql:ro
+    networks: [risk]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U postgres -d securepay_risk"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  fraud-migrate:
+    profiles: [fraud]
+    build: ./ai-service
+    image: securepay-fraud:local
+    restart: "no"
+    command: [python, -m, app.storage.migrate]
+    environment:
+      FRAUD_DB_HOST: risk-postgres
+      FRAUD_DB_DATABASE: securepay_risk
+      FRAUD_DB_USER: securepay_risk_app
+      FRAUD_DB_PASSWORD_FILE: /run/secrets/risk_app_password
+      # This internal local Compose network has no TLS; remote deployments require verify-full.
+      FRAUD_DB_SSLMODE: disable
+      FRAUD_DB_MIGRATION_USER: securepay_risk_migrator
+      FRAUD_DB_MIGRATION_PASSWORD_FILE: /run/secrets/risk_migrator_password
+    secrets: [risk_app_password, risk_migrator_password]
+    networks: [risk]
+    depends_on:
+      risk-postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      disable: true
+
+  fraud-service:
+    profiles: [fraud]
+    build: ./ai-service
+    image: securepay-fraud:local
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    environment:
+      FRAUD_DB_HOST: risk-postgres
+      FRAUD_DB_DATABASE: securepay_risk
+      FRAUD_DB_USER: securepay_risk_app
+      FRAUD_DB_PASSWORD_FILE: /run/secrets/risk_app_password
+      FRAUD_DB_SSLMODE: disable
+      FRAUD_MODEL_PATH: /models/model.joblib
+      FRAUD_METADATA_PATH: /models/metadata.json
+      FRAUD_EXPECTED_SHA256: ${FRAUD_EXPECTED_SHA256:-not-configured}
+      FRAUD_EXPECTED_METADATA_SHA256: ${FRAUD_EXPECTED_METADATA_SHA256:-not-configured}
+      FRAUD_MODEL_VERSION: ${FRAUD_MODEL_VERSION:-1.0.0}
+      FRAUD_POLICY_THRESHOLD: "0.25"
+      FRAUD_KAFKA_ENABLED: "true"
+      FRAUD_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      FRAUD_KAFKA_GROUP_ID: ${FRAUD_KAFKA_GROUP_ID:-securepay-fraud-assessor-v2}
+      FRAUD_KAFKA_SHUTDOWN_TIMEOUT_SECONDS: "30"
+    secrets: [risk_app_password]
+    volumes:
+      - type: bind
+        source: ${FRAUD_MODEL_FILE:-./.not-configured/model.joblib}
+        target: /models/model.joblib
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FRAUD_METADATA_FILE:-./.not-configured/metadata.json}
+        target: /models/metadata.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [default, risk]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      fraud-migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  risk:
+    internal: true
+
+secrets:
+  risk_admin_password:
+    file: ${FRAUD_DB_ADMIN_PASSWORD_FILE:-./.not-configured/admin-password}
+  risk_app_password:
+    file: ${FRAUD_DB_APP_PASSWORD_FILE:-./.not-configured/app-password}
+  risk_migrator_password:
+    file: ${FRAUD_DB_MIGRATOR_PASSWORD_FILE:-./.not-configured/migrator-password}
+
 volumes:
   postgres_data:
   kafka_data:
+  risk_postgres_data:

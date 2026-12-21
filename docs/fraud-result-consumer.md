@@ -1,5 +1,13 @@
 # Fraud-result consumer — Milestone 6.5
 
+**Milestone 7.9.1 update:** new requests/results use v2 contracts with immutable acceptance
+balance snapshots and an echoed policy threshold. Historical v1 bytes/IDs are retained;
+snapshot-less requests cannot authorize new posting and threshold equality requires review.
+See [current event contracts and migration](payment-fraud-event-contracts.md). The v1 examples
+and Phase 6 evidence below remain historical. Admission stays disabled. [Milestone 7.9.2](python-kafka-integration.md)
+adds opt-in Python Kafka transport; [7.9.3 risk recovery](risk-failure-recovery.md) now adds
+dedicated PostgreSQL persistence, retries and safe dead letters. Live cutover remains off.
+
 **Current Phase 6 checkpoint:** Phase 6 completion includes 6.6 observability/audited repair and 6.7 real HTTP/Kafka/
 PostgreSQL verification. See [completion](phase-6-completion.md), [operations](event-pipeline-operations.md)
 and [financial evidence](../backend/docs/event-driven-financial-integrity-review.md).

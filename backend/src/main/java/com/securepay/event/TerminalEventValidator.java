@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Strict backend wire contracts: terminal outcomes and approved-catalog transfer requests only. */
@@ -22,7 +23,8 @@ public final class TerminalEventValidator {
             "source","originalTopic","originalPartition","originalOffset","originalEventId","paymentId",
             "bodySha256","reasonCode");
     private final JsonMapper json = JsonMapper.builder()
-            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
     public void validate(ClaimedOutboxEvent event) {
         try {
@@ -34,10 +36,11 @@ public final class TerminalEventValidator {
             JsonNode root=json.readTree(text);
             require(root!=null && root.isObject());
             require(uuid(root,"eventId").equals(event.id()));
-            require(integer(root,"schemaVersion")==1);
+            require(integer(root,"schemaVersion")==1 || integer(root,"schemaVersion")==2);
             if (event.diagnostic()) {
 
                 fields(root,DIAGNOSTIC);
+                require(integer(root,"schemaVersion")==1);
                 require(string(root,"eventType").equals("MessageQuarantined.v1"));
 
                 String originalTopic=string(root,"originalTopic");
@@ -68,7 +71,9 @@ public final class TerminalEventValidator {
             fields(root,ENVELOPE);
             String type=string(root,"eventType");
             boolean completed=type.equals("PaymentCompleted.v1");
-            boolean requested=type.equals("PaymentRequested.v1");
+            boolean v2=type.equals("PaymentRequested.v2");
+            boolean requested=type.equals("PaymentRequested.v1") || v2;
+            require(integer(root,"schemaVersion")== (v2 ? 2 : 1));
             require(completed || type.equals("PaymentRejected.v1") || requested);
             require(event.topic().equals(requested ? "securepay.payment-requests.v1" : "securepay.payment-events.v1"));
             require(string(root,"producer").equals("securepay-backend"));
@@ -82,9 +87,16 @@ public final class TerminalEventValidator {
             JsonNode payload=root.get("payload");
             require(payload!=null && payload.isObject());
             if (requested) {
-                fields(payload,Set.of("paymentType","sourceAccountId","destinationAccountId","amount","currency",
+                var requestFields=new HashSet<>(Set.of("paymentType","sourceAccountId","destinationAccountId","amount","currency",
                         "requestFingerprint","acceptedPaymentVersion","assessmentId","assessmentGeneration",
                         "policyVersion","expectedModelVersion","expectedModelDigest","assessmentDeadline"));
+                if (v2) {
+                    requestFields.addAll(Set.of("senderBalance","recipientBalance","threshold"));
+                    for (String balance : Set.of("senderBalance","recipientBalance"))
+                        require(string(payload,balance).matches("(0|[1-9][0-9]{0,16})\\.[0-9]{2}"));
+                    require(string(payload,"threshold").matches("(0\\.[0-9]{6}|1\\.000000)"));
+                }
+                fields(payload,requestFields);
                 require(string(payload,"paymentType").equals("TRANSFER"));
                 require(!uuid(payload,"sourceAccountId").equals(uuid(payload,"destinationAccountId")));
                 uuid(payload,"assessmentId");

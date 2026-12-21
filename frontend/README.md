@@ -308,3 +308,14 @@ are not implemented. Deployment/TLS, rate limits/quotas, restricted database run
 load testing, production Web Vitals and manual assistive-technology verification remain
 separate work. Do not treat simulated funding, passing tests or accessibility automation
 as production financial-service certification.
+
+## Real asynchronous payment integration
+
+The Phase 7 [isolated lifecycle runner](../docs/phase-7-integration-review.md) additionally
+executes `playwright.async.config.ts` against actual Spring, Kafka and the containerized
+verified scorer. Its 15 cases cover pending responses, same-key retry, double-submit
+protection, real completion, review-PENDING and durable posting rejection across desktop
+and emulated touch browsers, with axe/overflow checks. `e2e-async/` is separate from the
+normal synchronous browser suite; its private fixture cannot target arbitrary services.
+Run it only through `python3 ai-service/docker/verify-payment-lifecycle.py --browser`
+from the repository root. No frontend business behavior or API contract was changed.

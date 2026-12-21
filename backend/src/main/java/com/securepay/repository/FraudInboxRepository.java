@@ -22,7 +22,7 @@ public class FraudInboxRepository {
     public record Receipt(byte[] hash,String outcome) {}
     public record Snapshot(UUID currentAssessment,int currentGeneration,String stage,UUID assessment,UUID request,
             int generation,byte[] fingerprint,long version,String policy,String model,byte[] digest,boolean expired,
-            boolean policyActive,java.math.BigDecimal threshold,UUID resultId,byte[] resultHash) {}
+            boolean policyActive,java.math.BigDecimal threshold,UUID resultId,byte[] resultHash,int requestSchema,boolean modelEligible) {}
     public record Retry(UUID id,UUID eventId,UUID paymentId,UUID token,byte[] bytes,int attempts,boolean exhausted) {}
 
     public boolean knownTransfer(UUID payment) {
@@ -34,7 +34,8 @@ public class FraudInboxRepository {
                 SELECT w.current_assessment_id,w.generation AS current_generation,w.stage,a.*,
                     clock_timestamp()>a.deadline AS expired,
                     c.enabled AND c.approved_at IS NOT NULL AND c.approved_at<=clock_timestamp() AND c.revoked_at IS NULL AS policy_active,
-                    c.low_risk_threshold
+                    c.low_risk_threshold,
+                    a.request_schema_version=2 AND (SELECT p.amount<=a.sender_balance_snapshot FROM payments p WHERE p.id=w.payment_id) AS model_eligible
                 FROM transfer_workflows w JOIN transfer_assessments a ON a.payment_id=w.payment_id AND a.id=?
                     JOIN fraud_policies c ON c.policy_version=a.policy_version
                 WHERE w.payment_id=? FOR UPDATE OF w,a FOR SHARE OF c
@@ -42,7 +43,7 @@ public class FraudInboxRepository {
                     rs.getObject("id",UUID.class),rs.getObject("request_event_id",UUID.class),rs.getInt("generation"),rs.getBytes("request_hash"),
                     rs.getLong("accepted_payment_version"),rs.getString("policy_version"),rs.getString("model_version"),rs.getBytes("model_digest"),
                     rs.getBoolean("expired"),rs.getBoolean("policy_active"),rs.getBigDecimal("low_risk_threshold"),
-                    rs.getObject("result_event_id",UUID.class),rs.getBytes("result_hash")),assessment,payment).stream().findFirst();
+                    rs.getObject("result_event_id",UUID.class),rs.getBytes("result_hash"),rs.getInt("request_schema_version"),rs.getBoolean("model_eligible")),assessment,payment).stream().findFirst();
     }
     public Receipt reserve(FraudResultEvent event,byte[] hash,ConsumerRecord<String,byte[]> source,UUID knownPayment) {
         requireTransaction();
@@ -74,13 +75,13 @@ public class FraudInboxRepository {
         jdbc.update(connection -> {
             var statement=connection.prepareStatement("""
                     UPDATE transfer_assessments SET result_event_id=?,result_hash=?,outcome=?,risk_score=?,reason_codes=?,
-                        result_model_version=?,result_model_digest=?,error_code=?,received_at=clock_timestamp()
+                        result_model_version=?,result_model_digest=?,error_code=?,result_threshold=?,received_at=clock_timestamp()
                     WHERE id=? AND result_event_id IS NULL
                     """);
             statement.setObject(1,event.eventId());statement.setBytes(2,hash);statement.setString(3,event.outcome().name());
             statement.setBigDecimal(4,event.riskScore());statement.setArray(5,connection.createArrayOf("varchar",event.reasonCodes().toArray(String[]::new)));
             statement.setString(6,event.modelVersion());statement.setBytes(7,event.modelDigest());statement.setString(8,event.errorCode());
-            statement.setObject(9,event.assessmentId());return statement;
+            statement.setBigDecimal(9,event.threshold());statement.setObject(10,event.assessmentId());return statement;
         });
     }
     public void stage(UUID payment,String stage,String code) {

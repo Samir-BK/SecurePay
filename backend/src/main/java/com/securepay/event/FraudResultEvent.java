@@ -7,7 +7,7 @@ import com.securepay.enums.AssessmentOutcome;
 
 public record FraudResultEvent(UUID eventId,UUID paymentId,UUID assessmentId,UUID requestEventId,
         int generation,byte[] fingerprint,long acceptedVersion,String policyVersion,String modelVersion,
-        byte[] modelDigest,AssessmentOutcome outcome,BigDecimal riskScore,List<String> reasonCodes,String errorCode) {
+        byte[] modelDigest,AssessmentOutcome outcome,BigDecimal riskScore,List<String> reasonCodes,String errorCode, int schemaVersion, BigDecimal threshold) {
     public FraudResultEvent {
         fingerprint=fingerprint.clone(); modelDigest=modelDigest==null ? null : modelDigest.clone();
         reasonCodes=List.copyOf(reasonCodes);

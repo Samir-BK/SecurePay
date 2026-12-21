@@ -41,7 +41,7 @@ class FraudResultValidatorTest {
             case "OUT_OF_RANGE" -> payload.put("riskScore","1.000001");
             case "NULL_SUCCESS_MODEL" -> { payload.putNull("modelVersion");payload.putNull("modelDigest"); }
             case "BAD_HASH" -> payload.put("requestFingerprint","AB".repeat(32));
-            case "BAD_SCHEMA" -> root.put("schemaVersion",2);
+            case "BAD_SCHEMA" -> root.put("schemaVersion",3);
             case "BAD_PRODUCER" -> root.put("producer","a-header-is-not-authentication");
             case "BAD_UUID" -> root.put("eventId","1-1-1-1-1");
             case "REASON_LIMIT" -> { var reasons=payload.putArray("reasonCodes");for (int i=0;i<11;i++) reasons.add("TEST_ONLY_SIGNAL"); }

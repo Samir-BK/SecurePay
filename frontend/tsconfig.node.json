@@ -26,6 +26,8 @@
     "vite.config.ts",
     "vitest.integration.config.ts",
     "playwright.config.ts",
-    "e2e/**/*.ts"
+    "e2e/**/*.ts",
+    "playwright.async.config.ts",
+    "e2e-async/**/*.ts"
   ]
 }

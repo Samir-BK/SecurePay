@@ -278,7 +278,7 @@ class EventDrivenPaymentHttpIntegrationTest {
         var metadata=decide(payment,"LOW_RISK");acknowledged(metadata);
         assertThat(count("SELECT last_value FROM test_effect_attempts")).isPositive();balances("100.00","0.00");
         assertThat(count("SELECT count(*) FROM ledger_journals WHERE payment_id=?",payment)).isZero();
-        assertThat(count("SELECT count(*) FROM outbox_events WHERE payment_id=? AND event_type<>'PaymentRequested.v1'",payment)).isZero();
+        assertThat(count("SELECT count(*) FROM outbox_events WHERE payment_id=? AND event_type<>'PaymentRequested.v2'",payment)).isZero();
         assertThat(jdbc.queryForObject("SELECT outcome FROM consumer_inbox WHERE payment_id=?",String.class,payment)).isEqualTo("DEFERRED");
         assertThat(count("SELECT count(*) FROM consumer_retry_tasks WHERE payment_id=? AND stage='READY'",payment)).isEqualTo(1);
         jdbc.execute("DROP TRIGGER test_fail_effect ON outbox_events");

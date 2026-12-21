@@ -48,7 +48,7 @@ frontend/src/        React package-by-layer implementation and unit/component te
 frontend/e2e/        Playwright UI, accessibility, zoom and session tests
 frontend/scripts/    Disposable full-stack runner and bundle measurement
 frontend/docs/       Phase 5 completion and detailed review reports
-compose.yaml         Local PostgreSQL and optional Kafka; no application containers
+compose.yaml         Local PostgreSQL/Kafka plus opt-in fraud runtime and separate risk PostgreSQL
 .env.example         Backend/Compose environment template, without working secrets
 ```
 
@@ -220,7 +220,8 @@ preserved: V1 creates users, V2 creates bank_accounts, and V3 adds payments,
 ledger_accounts, ledger_journals, ledger_entries, and outbox_events. V4 adds durable outbox transport, sequencing, leases and sanitized
 quarantine metadata. V5 adds fraud-policy/workflow/assessment persistence, explicit DB
 cutover control and fraud gates. V6 adds inbox, immutable decision bindings and bounded
-retry tasks; V7 adds immutable repair audit and protected replay metadata. Default
+retry tasks; V7 adds immutable repair audit and protected replay metadata. V8 adds immutable
+acceptance balance snapshots, v2 request contracts and strict threshold/domain posting gates. Default
 synchronous behavior and earlier financial constraints are preserved. Applied V1–V7
 must not be edited; future schema changes require forward migrations. V3 safely
 backfills zero-balance accounts and refuses nonzero legacy balances; those require a
@@ -386,15 +387,37 @@ compatibility because no format version is stored. Filter-level security errors 
 Spring Security's format. Fee/split journals, reservations, reversals, account-status
 modification APIs and public admin provisioning are not implemented.
 
-## Future phases — not implemented
+## Phase 7 progress and future work
 
-Phase 6 is complete within its documented disabled-admission scope. Phase 7 retains
-fraud dataset/features, leakage prevention, model training/evaluation and thresholds,
-MLflow/MLOps, Python inference and durable risk-service Kafka integration. No real model,
-scorer or live asynchronous cutover exists. Phase 8 adds authorized review; Phases 9–10
+Phase 6 is complete within its documented disabled-admission scope. Phase 7 now includes
+[offline PaySim training](ml/README.md), the [internal trusted-model inference foundation](ai-service/README.md)
+and [v2 event contracts with acceptance balance snapshots](docs/payment-fraud-event-contracts.md).
+Forward-only V8 preserves V1–V7 and historical event bytes; unsupported model inputs and
+threshold-equality low-risk decisions cannot authorize new posting. [Milestone 7.9.2](docs/python-kafka-integration.md) adds an opt-in Python Kafka assessor
+with confirmed delivery before explicit request-offset commits. Its default is off;
+[Milestone 7.9.3](docs/risk-failure-recovery.md) adds separate risk PostgreSQL, immutable
+assessment storage, retries, safe dead letters and audited intervention. Deployment
+qualification, reassessment/review release and live asynchronous cutover remain future work. Phase 8 adds authorized review; Phases 9–10
 cover hardening and deployment. Operator tooling, secure replicated Kafka and production
 alerting remain future work.
 
 In-memory sessions/recovery payloads, manual assistive-technology checks and production
 security remain documented technical debt. SecurePay does not provide external settlement
 or production financial-service certification.
+
+### Optional fraud containers
+
+Phase 7 supplies an opt-in `fraud` Compose profile with a non-root fraud service,
+separate persistent risk PostgreSQL and a one-shot risk migration job. It reuses Kafka
+and existing topic provisioning without enabling asynchronous payment admission.
+See [container operations](docs/fraud-container-operations.md) for setup, external
+secret files, read-only trusted model mounts and isolated verification.
+
+### Phase 7 real-scorer integration verification
+
+The [controlled integration review](docs/phase-7-integration-review.md) records real
+Spring/PostgreSQL/Kafka/containerized-model and asynchronous browser testing. The
+disposable harness verifies genuine low-risk posting, high-risk review holds, duplicates,
+concurrent spending, failures/recovery and zero financial reconciliation mismatches.
+It alone enables admission for its private test database; default admission stays off.
+No live cutover or Phase 8 review release is authorized.

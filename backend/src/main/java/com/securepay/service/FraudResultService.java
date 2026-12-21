@@ -87,7 +87,9 @@ public class FraudResultService {
         }
         if (!known || snapshot.isEmpty()) return reject(record,event,hash,retry,"CORRELATION_MISMATCH");
         Snapshot s=snapshot.orElseThrow();
-        if (event.generation()!=s.generation() || !event.requestEventId().equals(s.request())
+        if (event.schemaVersion()!=s.requestSchema()
+                || (event.schemaVersion()==2 && event.threshold().compareTo(s.threshold())!=0)
+                || event.generation()!=s.generation() || !event.requestEventId().equals(s.request())
                 || event.acceptedVersion()!=s.version() || !MessageDigest.isEqual(event.fingerprint(),s.fingerprint())
                 || !event.policyVersion().equals(s.policy())
                 || (event.modelVersion()!=null && (!event.modelVersion().equals(s.model()) || !MessageDigest.isEqual(event.modelDigest(),s.digest()))))
@@ -102,7 +104,7 @@ public class FraudResultService {
             return finish(event,"IGNORED",retry);
         }
         if (context.payment().getStatus()!=PaymentStatus.PENDING) return finish(event,"IGNORED",retry);
-        if (event.outcome()==AssessmentOutcome.LOW_RISK && event.riskScore().compareTo(s.threshold())>0)
+        if (event.outcome()==AssessmentOutcome.LOW_RISK && (!s.modelEligible() || event.riskScore().compareTo(s.threshold())>=0))
             return reject(record,event,hash,retry,"CONFLICTING_EVENT");
         if (s.expired() || context.payment().getVersion()!=s.version()) {
             inbox.stage(event.paymentId(),"TECHNICAL_HOLD","ASSESSMENT_EXPIRED_OR_STALE");return finish(event,"IGNORED",retry);
