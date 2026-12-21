@@ -48,7 +48,7 @@ frontend/src/        React package-by-layer implementation and unit/component te
 frontend/e2e/        Playwright UI, accessibility, zoom and session tests
 frontend/scripts/    Disposable full-stack runner and bundle measurement
 frontend/docs/       Phase 5 completion and detailed review reports
-compose.yaml         Local PostgreSQL and optional Kafka; no application containers
+compose.yaml         Local PostgreSQL/Kafka plus opt-in fraud runtime and separate risk PostgreSQL
 .env.example         Backend/Compose environment template, without working secrets
 ```
 
@@ -404,3 +404,11 @@ alerting remain future work.
 In-memory sessions/recovery payloads, manual assistive-technology checks and production
 security remain documented technical debt. SecurePay does not provide external settlement
 or production financial-service certification.
+
+### Optional fraud containers
+
+Phase 7 supplies an opt-in `fraud` Compose profile with a non-root fraud service,
+separate persistent risk PostgreSQL and a one-shot risk migration job. It reuses Kafka
+and existing topic provisioning without enabling asynchronous payment admission.
+See [container operations](docs/fraud-container-operations.md) for setup, external
+secret files, read-only trusted model mounts and isolated verification.
