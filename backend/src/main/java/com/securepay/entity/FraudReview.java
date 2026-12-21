@@ -6,7 +6,7 @@ import jakarta.persistence.*;
 import com.securepay.enums.FraudReviewOrigin;
 import com.securepay.enums.FraudReviewStatus;
 
-/** DB-created review metadata; decision commands belong to a later milestone. */
+/** DB-created review metadata; final decisions use the guarded FraudReviewService command path. */
 @Entity
 @Table(name="fraud_reviews")
 public class FraudReview {
