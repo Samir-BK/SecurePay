@@ -168,3 +168,12 @@ Model files are selected explicitly and mounted read-only; integrity checks rema
 mandatory. No HTTP or risk database ports are published, and Java async admission
 remains disabled. Follow [container setup and verification](../docs/fraud-container-operations.md)
 for external secret files, existing topic provisioning and isolated smoke tests.
+
+## Complete payment lifecycle qualification
+
+From the repository root, `python3 ai-service/docker/verify-payment-lifecycle.py --browser`
+creates an isolated Spring/PostgreSQL/Kafka/real-model environment and exercises the
+backend fraud gate plus real frontend pending/completed/rejected behavior. It never
+uses development data or enables shared admission. See [verified results and controlled
+activation safeguards](../docs/phase-7-integration-review.md) for prerequisites, test
+counts, financial reconciliation and pause-only rollback.
