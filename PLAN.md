@@ -219,6 +219,46 @@ Image scanning/signing, full dependency hash locking, remote authenticated/TLS c
 qualification, secret rotation automation, backup/restore drills and resource/load sizing
 remain future work. MLflow stays offline; Java admission and database cutover stay off.
 
+## Phase 7 — End-to-end integration and controlled activation
+
+Verified **2026-12-21** on `feature/ml-fraud-detection`. The new disposable lifecycle
+harness uses real Spring HTTP, PostgreSQL, Kafka and the containerized verified model;
+only its private process/database enable asynchronous admission. It reuses existing
+topic provisioning and financial integrity assertions. Runtime source, public API
+contracts, migrations and all default activation settings are unchanged. No Phase 8
+manual-review release was introduced and no confirmed application defect required a fix.
+
+- Real low risk completes; genuine high risk remains review-PENDING without posting.
+  HTTP/request/result duplicates retain one financial posting; conflicting key reuse
+  returns 409. Two concurrent 60 EUR requests with the same 100 EUR snapshots produce
+  one completion and one durable insufficient-funds rejection after fresh locking checks.
+- Invalid results quarantine without approving, broker/scorer outages recover durably,
+  and turning a node flag off cannot bypass the one-way DB gate. Pending replay stays
+  PENDING, new mismatched admission returns 503 and DB reversal fails. Existing direct
+  SQL/synchronous/recovery bypass regressions also passed.
+- **Real-model financial evidence:** 56 payments (44 completed, 6 rejected, 6 review-PENDING),
+  21 transfers matched 21 durable risk assessments, 44 balanced journals, 88 entries,
+  71 published outbox events and **zero mismatches across 18 checks**. Pending reviews
+  have no journals and all risk outputs are DELIVERED.
+- **Fresh suites:** backend **532** (42 classes); frontend unit/component **312**;
+  existing real-HTTP **5** and Playwright **57**; new async Playwright **15**; fraud Python
+  **328** (30 real Kafka/PostgreSQL integration); offline ML **26**. No failures/errors/skips.
+  MLflow emitted three unsuppressed dependency deprecation warnings; Node browser color
+  notices were retained. Frontend lint/typecheck/format/build results are recorded in the
+  [integration review](docs/phase-7-integration-review.md).
+- Async browser tests cover genuine PENDING→COMPLETED, review-PENDING and posting rejection,
+  double-submit protection, original-intent retry, status checks, payment details, logout,
+  axe checks and responsive overflow in Chromium/Firefox/WebKit plus touch phone/tablet.
+- All resources/data are disposable; development processes and verified model/notebook
+  hashes are preserved. Controlled activation and **pause-only rollback** instructions
+  document retained gates/keys/offsets and explicitly exclude live cutover authorization.
+
+Phase 7 remains in progress within its separately approved scope. High-risk release,
+production model/security approval, AMD64/HA/TLS/multi-node/DR/load qualification and
+manual screen-reader/physical-device checks remain future work. See the [full evidence
+and operating procedure](docs/phase-7-integration-review.md). Changes remain uncommitted
+and unstaged.
+
 ## Roadmap
 
 | Phase | Scope                                  | Status                                                                                                                      |
