@@ -167,22 +167,72 @@ calls have soft budgets and bounded shutdown waiting, not forcible cancellation.
 cluster restore/HA qualification, authenticated/TLS cluster tests, archive/alerting/operator
 UI and new backend assessment generations/review release remain outside this milestone.
 Some malformed/expired/ineligible DLQs require authorized upstream correction/reassessment,
-not an unsafe rewrite of the original request. Changes remain uncommitted and unstaged.
+not an unsafe rewrite of the original request.
+
+## Phase 7 — Fraud service Docker containerization
+
+Implemented on `feature/ml-fraud-detection`, verified **2026-12-21**. Phase 7 remains in
+progress and live asynchronous admission is not approved. See the [container operating
+guide](docs/fraud-container-operations.md).
+
+- Added a two-stage Python 3.12.12 slim Bookworm image pinned by SHA-256 manifest digest,
+  wheel-only runtime installation, UID/GID 10001, health probe and exec-based startup.
+  The build context allowlist excludes secrets, model files, notebooks, tests and MLflow.
+- Added opt-in Compose `fraud-service`, `risk-postgres` and one-shot `fraud-migrate`.
+  The new risk volume and internal network are separate; no new host ports are exposed.
+  Existing PostgreSQL/Kafka service definitions and volume definitions were compared
+  programmatically to HEAD and remain identical. Existing topic provisioning stays in
+  Spring Kafka; the isolated harness creates matching disposable fixtures only.
+- External file secrets separate admin, migrator and runtime roles. First-volume SQL
+  bootstrap safely quotes passwords; migrations run with the unprivileged schema owner,
+  never the app role. The runtime receives no management secrets and waits for successful
+  checksum-verified migration and healthy Kafka. Risk DB health checks use the final TCP
+  server rather than the temporary initialization socket server.
+- Explicit model and metadata files are individually read-only mounted with independent
+  required integrity pins. Startup feature/class/version/threshold verification remains
+  unchanged. Read-only root, bounded tmpfs, dropped capabilities, no-new-privileges,
+  init/SIGTERM forwarding and a 60-second stop grace period harden the runtime.
+- **Fresh verification:** the full Python suite passed **328 tests (298 unit and 30 real
+  Kafka/PostgreSQL integration)** with zero failures, errors, skips or warnings. The six
+  new secret-entrypoint tests were also rerun after isolating inherited credential variables.
+  The real-image Compose harness passed on **Linux ARM64**, using a disposable broker,
+  risk DB/volume and the existing reviewed model. It verified readiness, UID/secret/mount
+  isolation, real inference (`LOW_RISK`, probability `0.235750`), payment correlation,
+  confirmed offsets, database/container recreation, idempotent migration, duplicate
+  replay without re-scoring, pre-publication process crash recovery, graceful shutdown
+  and HTTP 503 for an invalid artifact digest. Two unique persisted assessments and
+  source offset **3** remained after replay/recovery, with original result hashes retained.
+- Confirmed setup issues corrected: YAML flow syntax split an unquoted tmpfs option;
+  mounted shell bootstrap execution was not portable in the local environment. Quoted
+  tmpfs options and a psql SQL bootstrap pass the real-image harness. The shutdown
+  assertion recognizes Uvicorn's completed graceful SIGTERM exit (0/143), rejecting
+  forced termination. The negative probe waits for HTTP startup and passes source text
+  directly, avoiding nested command quoting errors.
+- Backend/frontend/browser/training suites were not rerun: their code and backend
+  migrations are unchanged. Existing notebooks/model artifacts were hash-verified
+  unchanged; no retraining, development data access or existing process interruption.
+  Documentation links/formatting, default Compose opt-out, source scope and Git diff
+  checks passed. All changes remain uncommitted and unstaged.
+
+This is local container infrastructure, not an HA/TLS/security-scanned production release.
+Image scanning/signing, full dependency hash locking, remote authenticated/TLS cluster
+qualification, secret rotation automation, backup/restore drills and resource/load sizing
+remain future work. MLflow stays offline; Java admission and database cutover stay off.
 
 ## Roadmap
 
-| Phase | Scope                                  | Status                                                                                                    |
-| ----- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 1     | Project foundation and environment     | Complete                                                                                                  |
-| 2     | Authentication and authorization       | Complete                                                                                                  |
-| 3     | Bank accounts and balances             | Complete                                                                                                  |
-| 4     | Payment engine and double-entry ledger | Complete                                                                                                  |
-| 5     | Frontend development                   | Complete within documented scope; manual accessibility and production-hardening gaps remain               |
-| 6     | Kafka and event-driven architecture    | Complete within disabled-admission scope; no real scorer/live cutover                                     |
-| 7     | AI/ML fraud detection                  | In progress: offline training, inference, opt-in Kafka and durable risk recovery; live cutover unapproved |
-| 8     | Fraud review and audit management      | Planned                                                                                                   |
-| 9     | Security hardening and DevOps          | Planned                                                                                                   |
-| 10    | Deployment and project finalization    | Planned                                                                                                   |
+| Phase | Scope                                  | Status                                                                                                                      |
+| ----- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Project foundation and environment     | Complete                                                                                                                    |
+| 2     | Authentication and authorization       | Complete                                                                                                                    |
+| 3     | Bank accounts and balances             | Complete                                                                                                                    |
+| 4     | Payment engine and double-entry ledger | Complete                                                                                                                    |
+| 5     | Frontend development                   | Complete within documented scope; manual accessibility and production-hardening gaps remain                                 |
+| 6     | Kafka and event-driven architecture    | Complete within disabled-admission scope; no real scorer/live cutover                                                       |
+| 7     | AI/ML fraud detection                  | In progress: offline training, inference, opt-in Kafka, durable risk recovery and fraud containers; live cutover unapproved |
+| 8     | Fraud review and audit management      | Planned                                                                                                                     |
+| 9     | Security hardening and DevOps          | Planned                                                                                                                     |
+| 10    | Deployment and project finalization    | Planned                                                                                                                     |
 
 Six of ten phases complete (phase count, not effort estimate). Phase 6 completion does
 not authorize asynchronous admission, a fake scorer or deployment. Phase 7 work remains bounded by separately approved milestones.
