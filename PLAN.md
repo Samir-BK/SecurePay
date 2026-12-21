@@ -1,6 +1,98 @@
 # SecurePay — Development Plan
 
-## Current milestone — Phase 8.1 / 8.2
+## Current milestone — Phase 8.5
+
+The [admin review frontend](frontend/docs/fraud-reviews.md) adds protected lazy-loaded
+queue, investigation and audit routes with real API reads, supported validated filters,
+server pagination and responsive shared UI. Original ML evidence, exact monetary values,
+review decisions, execution state and payment lifecycle remain separate. Confirmation
+dialogs require a Java-compatible normalized justification and retain the original
+review/action/reason for actor-scoped explicit retries after uncertain outcomes.
+Synchronous submission locks, session-bound cache invalidation, private query keys and
+boolean-only reload markers prevent unsafe replacement or cross-user recovery exposure.
+
+Backend business logic, migrations, Docker and default-disabled asynchronous admission
+are unchanged by 8.5.
+
+**Verified 2026-12-21 UTC, Node 24.21.0:** all **361 frontend tests in 25 files** passed,
+including **49 new review cases** across API/schema, provider/session and page suites.
+Lint (zero warnings), strict TypeScript, complete frontend formatting and production build
+passed. Review pages remain lazy-loaded; the initial build entry is 494.41 kB (156.53 kB gzip).
+Automated mobile axe checks (excluding visual contrast), keyboard validation focus, idle
+dialog cancellation and post-decision outcome focus passed. JSDOM's existing canvas
+limitation warning is retained. Confirmed fixes cover select clearing, exact fractional
+filter ranges, malformed-date refinement exceptions and focus loss after a decision dialog
+closes; each has regression coverage. Session switching, original-payload explicit retries,
+concurrent submission locks, safe error/justification rendering and cache invalidation
+are covered without automatic POST retries.
+
+No new live-HTTP/full-stack/browser, screen-reader, visual-contrast, backend or Python
+verification is claimed for this frontend-only milestone; the prior 8.4 backend result
+remains separately labelled below. Reload retains only boolean markers, not retry payloads;
+held/expired workflows and unsupported historical decisions require existing controlled
+intervention. Documentation links, scope and sensitive-data checks passed. All changes
+remain uncommitted and unstaged.
+
+## Completed milestone — Phase 8.4
+
+The [administrator review API](docs/fraud-review-api.md) adds five ADMIN-only endpoints:
+review queue/details, approve, reject and canonical audit history. It delegates decisions
+to Phase 8.3 without new financial paths or migrations. Reads use current database-backed
+eligibility, bounded pages, validated typed AND filters and deterministic timestamp/UUID
+sorting. Explicit no-store DTOs expose original assessment/model/score/threshold/snapshots,
+review decisions and separate payment/workflow/execution state without internal hashes,
+leases, database roles or raw event data. Identical decisions return 200/replay metadata;
+conflicts return 409, missing reviews 404 and invalid input 400 under existing conventions.
+
+Default asynchronous admission stays disabled; no frontend, redrive, reassessment or
+legacy-intent adoption is added. Existing uncommitted Phase 8.3 work is preserved.
+**Verified 2026-12-21 UTC:** the targeted REST/decision/payment run passed **119 tests**
+(49 new REST cases, 36 review-decision and 34 existing payment API cases). The complete
+Java 21 backend `clean test` passed **650 tests in 47 classes**, zero failures/errors/skips.
+Tests use disposable PostgreSQL 17 and, where required by existing regressions, Kafka.
+New coverage includes real JWT security, stale/deleted/suspended administrators, typed
+filters/date boundaries, pagination, exact maximum-size money in JSON, safe field exposure,
+strict text justification, duplicate/concurrent/conflicting decisions, pending/held
+execution and insufficient funds after approval. Jackson numeric-to-string coercion was
+reproduced and prevented locally in the decision request DTO; whitespace normalization
+matches the service. Existing 401/403 security conventions were preserved.
+
+V1–V10, resource/configuration defaults and existing financial/recovery source are unchanged
+by 8.4. Documentation formatting/local links and changed-file secret/path checks passed.
+Existing dependency deprecation/JVM agent warnings remain unsuppressed. No frontend,
+Python or new live-browser verification was run for this backend API-only milestone.
+Offset pagination can shift across requests; held/expired work, old metadata-only decisions
+and activation retain the existing operational limits. Changes remain uncommitted/unstaged.
+
+## Completed milestone — Phase 8.3
+
+`FraudReviewService` now owns authenticated current-admin approval/rejection commands.
+Review identity/status/reviewer/normalized-justification retries are idempotent and final;
+conflicting reuse is rejected. Approval plus canonical audit/execution intent commits
+before the existing posting engine is triggered. Rejection atomically commits its review,
+audit, payment/workflow rejection and existing terminal outbox without a journal.
+
+Forward-only V10 is necessary to separate human authority from immutable ML evidence.
+It adds durable fenced execution intents and extends posting gates without changing the
+LOW_RISK predicate or original assessment/inbox. The existing bounded retry worker hosts
+recovery; all paths retain fresh ownership, eligibility, funds and precision checks.
+No legacy decision/policy/verdict is promoted or seeded. V1–V9 and default-disabled
+admission are preserved. No REST or frontend features are included.
+
+**Final verification:** 54 targeted tests and the complete Java 21 backend suite of
+**601 tests in 46 classes** passed, zero failures/errors/skips (40 additions over the
+561-test foundation). Coverage includes current-role replay denial, concurrent decisions,
+exact retries/conflicts, after-commit interruption, rejection/audit/outbox rollback,
+insufficient funds/overflow, fresh ownership/eligibility/policy, expiry, SQL bypass guards,
+stale-lease fencing, exhaustion and V9-to-V10 history preservation. A stale disposition
+could otherwise hold reclaimed work; live-token/lease/row-count fencing fixes it.
+Existing JVM agent warnings remain. Frontend/Python/browser suites were not rerun;
+their code and public JSON/event contracts are unchanged. V1–V9 and model/notebook hashes
+were verified unchanged; all test resources are disposable.
+See [transaction boundaries, locks, recovery and limits](docs/fraud-review-decisions.md).
+Changes remain uncommitted and unstaged.
+
+## Completed foundation — Phase 8.1 / 8.2
 
 Work is on `feature/fraud-review-audit`. The [review/audit architecture](docs/fraud-review-architecture.md)
 adds forward-only V9, one assessment-correlated review per payment, independent

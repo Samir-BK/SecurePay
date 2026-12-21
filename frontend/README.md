@@ -319,3 +319,13 @@ and emulated touch browsers, with axe/overflow checks. `e2e-async/` is separate 
 normal synchronous browser suite; its private fixture cannot target arbitrary services.
 Run it only through `python3 ai-service/docker/verify-payment-lifecycle.py --browser`
 from the repository root. No frontend business behavior or API contract was changed.
+
+## Administrator fraud reviews — Phase 8.5
+
+Protected review queue, investigation and audit routes now consume the existing admin API.
+Review approval, execution progress and financial completion are displayed independently.
+Mandatory-justification dialogs preserve original decision retries and actor-scoped uncertain
+outcomes; no automatic decision POST retries or new backend gates are introduced.
+See [UI architecture, routes, recovery and testing](docs/fraud-reviews.md) and the
+[backend API contract](../docs/fraud-review-api.md). Asynchronous admission stays disabled
+by default.
