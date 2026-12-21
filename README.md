@@ -412,3 +412,12 @@ separate persistent risk PostgreSQL and a one-shot risk migration job. It reuses
 and existing topic provisioning without enabling asynchronous payment admission.
 See [container operations](docs/fraud-container-operations.md) for setup, external
 secret files, read-only trusted model mounts and isolated verification.
+
+### Phase 7 real-scorer integration verification
+
+The [controlled integration review](docs/phase-7-integration-review.md) records real
+Spring/PostgreSQL/Kafka/containerized-model and asynchronous browser testing. The
+disposable harness verifies genuine low-risk posting, high-risk review holds, duplicates,
+concurrent spending, failures/recovery and zero financial reconciliation mismatches.
+It alone enables admission for its private test database; default admission stays off.
+No live cutover or Phase 8 review release is authorized.
