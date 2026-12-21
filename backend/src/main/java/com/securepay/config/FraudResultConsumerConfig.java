@@ -41,8 +41,8 @@ public class FraudResultConsumerConfig {
     }
     @Bean FraudResultKafkaListener fraudResultKafkaListener(FraudResultService service) { return new FraudResultKafkaListener(service); }
     @Bean FraudResultRetryWorker fraudResultRetryWorker(FraudResultService service,FraudConsumerProperties settings,
-            org.springframework.beans.factory.ObjectProvider<PipelineTelemetry> telemetry) {
+            org.springframework.beans.factory.ObjectProvider<PipelineTelemetry> telemetry,org.springframework.beans.factory.ObjectProvider<FraudReviewExecutionService> reviews) {
         var observer=telemetry.getIfAvailable();
-        return observer==null ? new FraudResultRetryWorker(service,settings) : new FraudResultRetryWorker(service,settings,observer);
+        return new FraudResultRetryWorker(service,settings,observer,reviews.getIfAvailable());
     }
 }
