@@ -80,6 +80,25 @@ final class EventDrivenIntegrityAssertions {
                 WHERE w.payment_id=p.id AND a.outcome='LOW_RISK' AND a.risk_score<policy.low_risk_threshold
                   AND a.consumed_at IS NOT NULL AND a.consumed_at<=a.deadline AND i.outcome='APPLIED'
                   AND w.stage=p.status)
+              AND NOT EXISTS(
+                SELECT 1 FROM transfer_workflows w JOIN transfer_assessments a ON a.id=w.current_assessment_id
+                JOIN fraud_reviews r ON r.payment_id=p.id AND r.assessment_id=a.id
+                JOIN fraud_review_executions e ON e.review_id=r.id AND e.payment_id=p.id
+                JOIN audit_logs l ON l.id=e.audit_id JOIN fraud_result_bindings b ON b.assessment_id=a.id
+                JOIN consumer_inbox i ON i.consumer_name=b.consumer_name AND i.event_id=b.event_id
+                JOIN fraud_policies policy ON policy.policy_version=a.policy_version
+                WHERE w.payment_id=p.id AND w.stage=p.status AND w.applied_assessment_id=a.id
+                  AND a.outcome='REVIEW_REQUIRED' AND a.consumed_at IS NULL
+                  AND b.event_id=a.result_event_id AND b.body_hash=a.result_hash AND i.body_hash=a.result_hash AND i.outcome='RECORDED'
+                  AND e.decision=r.status AND e.stage='DONE' AND e.applied_at IS NOT NULL AND e.applied_at>=r.decided_at
+                  AND l.review_id=r.id AND l.payment_id=p.id AND l.assessment_id=a.id AND l.source_event_id=a.result_event_id
+                  AND l.actor_id=r.reviewer_id AND l.actor_type='USER' AND l.actor_role='ADMIN'
+                  AND l.previous_status='PENDING' AND l.new_status=r.status AND l.justification=r.justification
+                  AND ((r.status='REJECTED' AND l.action='REVIEW_REJECTED' AND p.status='REJECTED' AND p.failure_code='FRAUD_REVIEW_REJECTED')
+                    OR (r.status='APPROVED' AND l.action='REVIEW_APPROVED' AND a.request_schema_version=2
+                        AND p.amount<=a.sender_balance_snapshot AND a.result_threshold=policy.low_risk_threshold
+                        AND a.received_at<=a.deadline AND e.applied_at<=a.deadline
+                        AND (p.status='COMPLETED' OR (p.status='REJECTED' AND p.failure_code IN ('OWNER_NOT_ELIGIBLE','ACCOUNT_NOT_ACTIVE','INSUFFICIENT_FUNDS','BALANCE_OVERFLOW'))))))
             """);
         checks.put("terminal causation","""
             SELECT count(*) FROM outbox_events o JOIN payments p ON p.id=o.payment_id
@@ -105,6 +124,55 @@ final class EventDrivenIntegrityAssertions {
             SELECT count(*) FROM payments p WHERE p.type='SIMULATED_FUNDING' AND
                 (EXISTS(SELECT 1 FROM transfer_workflows w WHERE w.payment_id=p.id)
                 OR EXISTS(SELECT 1 FROM outbox_events o WHERE o.payment_id=p.id AND o.event_type='PaymentRequested.v2'))
+            """);
+        checks.put("accepted review discovery","""
+            SELECT count(*) FROM transfer_assessments a JOIN fraud_result_bindings b ON b.assessment_id=a.id
+                JOIN consumer_inbox i ON i.consumer_name=b.consumer_name AND i.event_id=b.event_id
+            WHERE a.outcome='REVIEW_REQUIRED' AND i.outcome='RECORDED'
+              AND NOT EXISTS(SELECT 1 FROM fraud_reviews r WHERE r.payment_id=a.payment_id AND r.assessment_id=a.id)
+            """);
+        checks.put("canonical review audit cardinality","""
+            SELECT count(*) FROM fraud_reviews r WHERE
+              (SELECT count(*) FROM audit_logs l WHERE l.review_id=r.id AND l.action IN ('REVIEW_CREATED','REVIEW_BACKFILLED'))<>1
+              OR (SELECT count(*) FROM audit_logs l WHERE l.review_id=r.id AND l.action IN ('REVIEW_APPROVED','REVIEW_REJECTED'))<>
+                CASE WHEN r.status='PENDING' THEN 0 ELSE 1 END
+            """);
+        checks.put("final review audit identity","""
+            SELECT count(*) FROM fraud_reviews r JOIN transfer_assessments a ON a.id=r.assessment_id
+            WHERE r.status<>'PENDING' AND NOT EXISTS(SELECT 1 FROM audit_logs l WHERE l.review_id=r.id
+              AND l.payment_id=r.payment_id AND l.assessment_id=a.id AND l.source_event_id=a.result_event_id
+              AND l.new_status=r.status AND l.previous_status='PENDING' AND l.actor_type='USER' AND l.actor_role='ADMIN'
+              AND l.actor_id=r.reviewer_id AND l.justification=r.justification
+              AND l.action=CASE r.status WHEN 'APPROVED' THEN 'REVIEW_APPROVED' ELSE 'REVIEW_REJECTED' END)
+            """);
+        checks.put("review execution canonical binding","""
+            SELECT count(*) FROM fraud_review_executions e JOIN fraud_reviews r ON r.id=e.review_id
+              JOIN audit_logs l ON l.id=e.audit_id WHERE e.payment_id<>r.payment_id OR e.decision<>r.status
+              OR l.review_id<>r.id OR l.payment_id<>r.payment_id OR l.new_status<>r.status
+              OR l.actor_id IS DISTINCT FROM r.reviewer_id OR l.justification IS DISTINCT FROM r.justification
+            """);
+        checks.put("review execution terminal correspondence","""
+            SELECT count(*) FROM fraud_review_executions e JOIN payments p ON p.id=e.payment_id WHERE
+              (e.stage='DONE') IS DISTINCT FROM (p.status<>'PENDING')
+              OR (e.stage='DONE' AND e.applied_at IS NULL) OR (p.status='PENDING' AND e.applied_at IS NOT NULL)
+            """);
+        checks.put("pending reviews cannot post","""
+            SELECT count(*) FROM fraud_reviews r JOIN payments p ON p.id=r.payment_id WHERE r.status='PENDING'
+              AND (p.status<>'PENDING' OR EXISTS(SELECT 1 FROM ledger_journals j WHERE j.payment_id=p.id)
+                OR EXISTS(SELECT 1 FROM fraud_review_executions e WHERE e.review_id=r.id))
+            """);
+        checks.put("review preserves original ML evidence","""
+            SELECT count(*) FROM fraud_reviews r JOIN transfer_assessments a ON a.id=r.assessment_id
+              LEFT JOIN fraud_result_bindings b ON b.assessment_id=a.id
+              LEFT JOIN consumer_inbox i ON i.consumer_name=b.consumer_name AND i.event_id=b.event_id
+            WHERE a.payment_id<>r.payment_id OR a.outcome IS DISTINCT FROM 'REVIEW_REQUIRED' OR a.consumed_at IS NOT NULL
+              OR b.event_id IS DISTINCT FROM a.result_event_id OR b.body_hash IS DISTINCT FROM a.result_hash
+              OR i.outcome IS DISTINCT FROM 'RECORDED' OR i.body_hash IS DISTINCT FROM a.result_hash
+            """);
+        checks.put("review execution lease and retry bounds","""
+            SELECT count(*) FROM fraud_review_executions WHERE attempts NOT BETWEEN 0 AND 5
+              OR (stage='RUNNING') IS DISTINCT FROM (lease_token IS NOT NULL AND lease_until IS NOT NULL)
+              OR (stage<>'RUNNING' AND (lease_token IS NOT NULL OR lease_until IS NOT NULL))
             """);
         checks.forEach((name,sql) -> assertThat(jdbc.queryForObject(sql,Long.class)).as(name+" mismatches").isZero());
     }

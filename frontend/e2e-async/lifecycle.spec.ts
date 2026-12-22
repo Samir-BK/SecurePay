@@ -1,70 +1,7 @@
-import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { test, expect } from '@playwright/test'
-import type { APIRequestContext } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
-import { z } from 'zod'
 import { fixture } from './environment.ts'
-const id = z.string().uuid()
-const paymentSchema = z.object({ id, status: z.enum(['PENDING', 'COMPLETED', 'REJECTED']) })
-const accountSchema = z.object({ id, accountNumber: z.string() })
-function docker(...args: string[]) {
-  return execFileSync('docker', args, { encoding: 'utf8' }).trim()
-}
-function ownContainer(container: string) {
-  expect(
-    docker(
-      'inspect',
-      '--format',
-      '{{ index .Config.Labels "com.docker.compose.project" }}',
-      container,
-    ),
-  ).toBe(fixture.project)
-}
-function stage(payment: string) {
-  const container = `${fixture.project}-financial`
-  ownContainer(container)
-  return docker(
-    'exec',
-    container,
-    'psql',
-    '-U',
-    'phase7',
-    '-d',
-    'securepay_phase7_test',
-    '-Atc',
-    `SELECT stage FROM transfer_workflows WHERE payment_id='${id.parse(payment)}'`,
-  )
-}
-async function actor(request: APIRequestContext) {
-  const credentials = {
-    firstName: 'Async',
-    lastName: 'Browser',
-    email: `${randomUUID()}@browser.securepay.test`,
-    password: `Browser-${randomUUID()}!`,
-  }
-  expect((await request.post('/api/auth/register', { data: credentials })).status()).toBe(201)
-  const response = await request.post('/api/auth/login', {
-    data: { email: credentials.email, password: credentials.password },
-  })
-  const { accessToken } = z.object({ accessToken: z.string() }).parse(await response.json())
-  const account = await request.post('/api/accounts', {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  })
-  return { ...credentials, token: accessToken, ...accountSchema.parse(await account.json()) }
-}
-async function fund(request: APIRequestContext, account: string, amount: string) {
-  const login = await request.post('/api/auth/login', {
-    data: { email: fixture.adminEmail, password: fixture.adminPassword },
-  })
-  const { accessToken } = z.object({ accessToken: z.string() }).parse(await login.json())
-  const response = await request.post('/api/admin/payments/funding', {
-    headers: { Authorization: `Bearer ${accessToken}`, 'Idempotency-Key': randomUUID() },
-    data: { destinationAccountId: account, amount },
-  })
-  expect(response.status()).toBe(201)
-  expect(paymentSchema.parse(await response.json()).status).toBe('COMPLETED')
-}
+import { test, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { id, ownContainer, docker, actor, fund, stage, paymentSchema } from './helpers.ts'
 for (const outcome of ['COMPLETED', 'PENDING', 'REJECTED'] as const) {
   const highRisk = outcome === 'PENDING'
   test(
@@ -151,9 +88,11 @@ for (const outcome of ['COMPLETED', 'PENDING', 'REJECTED'] as const) {
         await expect
           .poll(() => stage(payment.id), { timeout: 40000 })
           .toBe(highRisk ? 'REVIEW_REQUIRED' : outcome)
-        await page.getByRole('button', { name: 'Check payment status' }).click()
+        // Pending intents refresh through bounded GETs. A manual button may disappear
+        // as an in-flight refresh completes; assert the actual outcome instead.
+        // The uncertain-review journey separately verifies explicit manual reconciliation.
         if (highRisk) {
-          await expect(page.getByText(/The payment is pending/)).toBeVisible()
+          await expect(page.getByText(/The payment is under review/)).toBeVisible()
           await expect(page.getByText(/Transfer completed\./)).toHaveCount(0)
         } else if (outcome === 'REJECTED')
           await expect(page.getByText(/Transfer rejected\./)).toBeVisible()
@@ -162,13 +101,13 @@ for (const outcome of ['COMPLETED', 'PENDING', 'REJECTED'] as const) {
         await expect(
           page.getByLabel(
             highRisk
-              ? 'Status: Pending'
+              ? 'Status: Under review'
               : outcome === 'REJECTED'
-                ? 'Status: Rejected'
+                ? 'Status: Unsuccessful'
                 : 'Status: Completed',
           ),
         ).toBeVisible()
-        if (highRisk) await expect(page.getByText(/Pending lifecycle record/)).toBeVisible()
+        if (highRisk) await expect(page.getByText(/This payment is under review/)).toBeVisible()
         await page.getByRole('button', { name: 'My profile' }).click()
         await page.getByRole('menuitem', { name: 'Sign out' }).click()
         await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
