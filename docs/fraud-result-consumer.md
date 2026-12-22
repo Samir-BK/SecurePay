@@ -1,5 +1,14 @@
 # Fraud-result consumer — Milestone 6.5
 
+**Current Phase 8 boundary:** the real Python assessor and audited human review
+execution/API/UI are implemented. V9 creates canonical pending reviews/audits; V10 requires
+immutable audit-linked execution authority without changing REVIEW_REQUIRED evidence.
+Approval is not completion; all recovery respects current eligibility, deadlines, policy,
+funds and fraud gates. See [Phase 8 completion](phase-8-completion.md),
+[decision recovery](fraud-review-decisions.md) and [API](fraud-review-api.md).
+Original Phase 6 design/checkpoints and their future-scope statements below are historical.
+Default asynchronous admission remains disabled; no live policy/cutover is authorized.
+
 **Milestone 7.9.1 update:** new requests/results use v2 contracts with immutable acceptance
 balance snapshots and an echoed policy threshold. Historical v1 bytes/IDs are retained;
 snapshot-less requests cannot authorize new posting and threshold equality requires review.
@@ -8,7 +17,7 @@ and Phase 6 evidence below remain historical. Admission stays disabled. [Milesto
 adds opt-in Python Kafka transport; [7.9.3 risk recovery](risk-failure-recovery.md) now adds
 dedicated PostgreSQL persistence, retries and safe dead letters. Live cutover remains off.
 
-**Current Phase 6 checkpoint:** Phase 6 completion includes 6.6 observability/audited repair and 6.7 real HTTP/Kafka/
+**Historical Phase 6 checkpoint:** Phase 6 completion includes 6.6 observability/audited repair and 6.7 real HTTP/Kafka/
 PostgreSQL verification. See [completion](phase-6-completion.md), [operations](event-pipeline-operations.md)
 and [financial evidence](../backend/docs/event-driven-financial-integrity-review.md).
 The consumer/admission defaults remain off; test results do not represent a real scorer.

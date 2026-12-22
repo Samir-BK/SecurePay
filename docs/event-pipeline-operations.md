@@ -1,6 +1,15 @@
 # Event pipeline operations — Milestone 6.6
 
-**Current Phase 6 checkpoint:** Phase 6 is complete; see the [completion report](phase-6-completion.md) and
+**Current Phase 8 boundary:** the real Python assessor and audited human review
+execution/API/UI are implemented. V9 creates canonical pending reviews/audits; V10 requires
+immutable audit-linked execution authority without changing REVIEW_REQUIRED evidence.
+Approval is not completion; all recovery respects current eligibility, deadlines, policy,
+funds and fraud gates. See [Phase 8 completion](phase-8-completion.md),
+[decision recovery](fraud-review-decisions.md) and [API](fraud-review-api.md).
+Original Phase 6 design/checkpoints and their future-scope statements below are historical.
+Default asynchronous admission remains disabled; no live policy/cutover is authorized.
+
+**Historical Phase 6 checkpoint:** Phase 6 is complete; see the [completion report](phase-6-completion.md) and
 [6.7 financial review](../backend/docs/event-driven-financial-integrity-review.md) for
 verified end-to-end evidence. The 510-test result is reused for documentation-only 6.8;
 no suite was rerun. Admission remains disabled and there is no real risk service.
