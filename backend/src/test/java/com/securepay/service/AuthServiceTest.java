@@ -64,7 +64,7 @@ class AuthServiceTest {
         when(passwordEncoder.encode(password))
                 .thenReturn(passwordHash);
 
-        when(userRepository.save(any(User.class)))
+        when(userRepository.saveAndFlush(any(User.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         UserResponse response = authService.register(request);
@@ -73,7 +73,7 @@ class AuthServiceTest {
         assertEquals(Role.CUSTOMER, response.role());
         assertEquals(UserStatus.ACTIVE, response.status());
 
-        verify(userRepository).save(any(User.class));
+        verify(userRepository).saveAndFlush(any(User.class));
     }
 
     @Test
@@ -91,7 +91,7 @@ class AuthServiceTest {
                 () -> authService.register(request)
         );
 
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
     }
 
     @Test
@@ -104,7 +104,7 @@ class AuthServiceTest {
         when(passwordEncoder.encode(password))
                 .thenReturn(passwordHash);
 
-        when(userRepository.save(any(User.class)))
+        when(userRepository.saveAndFlush(any(User.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         UserResponse response = authService.register(request);
@@ -124,12 +124,12 @@ class AuthServiceTest {
         when(passwordEncoder.encode(password))
                 .thenReturn(passwordHash);
 
-        when(userRepository.save(any(User.class)))
+        when(userRepository.saveAndFlush(any(User.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         authService.register(request);
 
-        verify(userRepository).save(argThat(user ->
+        verify(userRepository).saveAndFlush(argThat(user ->
                 passwordHash.equals(user.getPasswordHash())
                 && !password.equals(user.getPasswordHash())
         ));

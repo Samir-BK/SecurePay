@@ -26,9 +26,11 @@ public class AuthOriginFilter extends OncePerRequestFilter {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/auth/logout"));
 
     private final AuthSessionProperties properties;
+    private final ApiErrorWriter errors;
 
-    public AuthOriginFilter(AuthSessionProperties properties) {
+    public AuthOriginFilter(AuthSessionProperties properties, ApiErrorWriter errors) {
         this.properties = properties;
+        this.errors = errors;
     }
 
     @Override
@@ -38,12 +40,12 @@ public class AuthOriginFilter extends OncePerRequestFilter {
             String origin = request.getHeader("Origin");
             if (Collections.list(request.getHeaders("Origin")).size() > 1
                     || Collections.list(request.getHeaders("X-CSRF-TOKEN")).size() > 1) {
-                response.sendError(403, "Invalid authentication headers");
+                errors.write(request, response, 403, "Access denied");
                 return;
             }
             if ((origin != null && !properties.origins().contains(origin))
                     || (origin == null && "cross-site".equals(request.getHeader("Sec-Fetch-Site")))) {
-                response.sendError(403, "Invalid authentication origin");
+                errors.write(request, response, 403, "Access denied");
                 return;
             }
         }

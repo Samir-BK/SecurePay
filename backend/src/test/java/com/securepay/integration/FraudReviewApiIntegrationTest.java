@@ -257,6 +257,9 @@ class FraudReviewApiIntegrationTest extends AbstractIntegrationTest {
         var r=review();
         mvc.perform(asAdmin(post("/api/admin/fraud-reviews/"+r.getId()+"/reject").param("reviewerId",customer.getId().toString()))
             .contentType(MediaType.APPLICATION_JSON).content("{\"justification\":\"Evidence reviewed\",\"reviewerId\":\""+customer.getId()+"\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(asAdmin(post("/api/admin/fraud-reviews/"+r.getId()+"/reject").param("reviewerId",customer.getId().toString()))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"justification\":\"Evidence reviewed\"}"))
             .andExpect(status().isOk());
         assertThat(reviews.findById(r.getId()).orElseThrow().getReviewerId()).isEqualTo(admin.getId());
         assertThat(jdbc.queryForObject("SELECT actor_id FROM audit_logs WHERE review_id=? AND action='REVIEW_REJECTED'",UUID.class,r.getId())).isEqualTo(admin.getId());

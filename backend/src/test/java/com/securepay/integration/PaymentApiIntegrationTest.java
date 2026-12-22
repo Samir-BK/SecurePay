@@ -145,6 +145,10 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
     void shouldExtractActorOnlyFromJwtAndRejectUnownedSource() throws Exception {
         String body = transferBody(source, destination, "1");
         body = body.substring(0, body.length() - 1) + ",\"actorId\":\"" + stranger.getId() + "\",\"initiatedBy\":\"" + admin.getId() + "\"}";
+        mvc.perform(auth(post("/api/payments/transfers"), senderToken)
+                .header("Idempotency-Key", "unknown-actor").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+        body = transferBody(source, destination, "1");
         String id = JsonPath.read(mvc.perform(auth(post("/api/payments/transfers").param("actorId", admin.getId().toString()), senderToken)
                         .header("Idempotency-Key", "actor").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");

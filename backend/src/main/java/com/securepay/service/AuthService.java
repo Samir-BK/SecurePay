@@ -56,7 +56,15 @@ public class AuthService {
                 passwordHash
         );
 
-        User savedUser = userRepository.save(user);
+        User savedUser;
+        try { savedUser = userRepository.saveAndFlush(user); }
+        catch (org.springframework.dao.DataIntegrityViolationException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof org.hibernate.exception.ConstraintViolationException constraint
+                        && "uk_users_email".equals(constraint.getConstraintName())) throw new DuplicateEmailException();
+            }
+            throw failure;
+        }
 
         return UserMapper.toResponse(savedUser);
     }
@@ -95,7 +103,7 @@ public class AuthService {
         return email.strip().toLowerCase(Locale.ROOT);
     }
 
-    private void validatePassword(String password) {
+    public static void validatePassword(String password) {
 
         if (password == null ||
                 password.isBlank() ||

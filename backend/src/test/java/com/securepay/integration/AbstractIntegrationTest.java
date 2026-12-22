@@ -31,6 +31,9 @@ public abstract class AbstractIntegrationTest {
     static void configureProperties(DynamicPropertyRegistry registry) {
 
         // Financial tests never provision/connect to a developer's Kafka broker.
+        registry.add("securepay.api.auth-per-minute", () -> 100000);
+        registry.add("securepay.api.requests-per-minute", () -> 100000);
+        registry.add("securepay.api.sensitive-per-minute", () -> 100000);
         registry.add("securepay.kafka.enabled", () -> false);
         registry.add("spring.kafka.admin.auto-create", () -> false);
         registry.add("securepay.outbox.publisher.enabled", () -> false);
