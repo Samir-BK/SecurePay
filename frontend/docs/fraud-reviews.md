@@ -1,5 +1,13 @@
 # Administrator fraud reviews — Phase 8.5
 
+**Completed through Phase 8:** this guide retains the 8.5 implementation details and
+historical 361-test checkpoint below. Final 8.7 evidence is 385 frontend tests and 45
+real-model review-browser cases (plus 57 synchronous cases), including real contrast,
+keyboard/focus, emulated touch and uncertain-outcome/session isolation. See
+[Phase 8 completion](../../docs/phase-8-completion.md) and
+[financial/browser evidence](../../docs/phase-8-integration-review.md). Manual screen-reader
+and physical-device qualification remain open; no suites rerun for finalization.
+
 The frontend consumes the [Phase 8.4 API contract](../../docs/fraud-review-api.md).
 There are no new backend commands, financial gates, migrations or admission flags.
 Asynchronous admission remains disabled by default. Screens load real API responses;

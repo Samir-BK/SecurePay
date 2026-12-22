@@ -1,5 +1,11 @@
 # Customer payment lifecycle — Phase 8.6
 
+**Phase 8 is complete:** see [completion](phase-8-completion.md) and
+[8.7 real-model/browser evidence](phase-8-integration-review.md). The 8.6 implementation
+and original test counts below are historical; final validation is 676 backend and 385
+frontend tests within 1,522 total. Bounded refresh/privacy rules remain current. No suites
+were rerun for documentation finalization and default admission remains disabled.
+
 This read/presentation milestone reuses the [payment REST API](../backend/docs/payment-api.md)
 and existing financial services. It adds no payment state, workflow mutation, schema
 migration, financial endpoint or asynchronous activation. Admission remains disabled by
