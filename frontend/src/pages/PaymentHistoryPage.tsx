@@ -69,7 +69,7 @@ export function PaymentHistoryPage() {
                     component={Link}
                     to={`/payments/${payment.id}`}
                     sx={{ mt: 2 }}
-                    aria-label={`View payment ${payment.id}`}
+                    aria-label={`View payment details ${payment.id}`}
                   >
                     View payment details
                   </Button>

@@ -82,6 +82,19 @@ beforeEach(() => {
 })
 afterEach(() => sessionStorage.clear())
 describe('payment and transaction history', () => {
+  it.each([
+    ['/payments', payment.id],
+    [`/accounts/${account.id}`, transaction.paymentId],
+  ])('includes visible payment-link wording in its accessible name on %s', async (path, id) => {
+    setup(path)
+    const link = await screen.findByRole('link', {
+      name: `View payment details ${id}`,
+    })
+    expect(link).toHaveTextContent('View payment details')
+    expect(link).toHaveAccessibleName(new RegExp(link.textContent.trim()))
+    expect(link).toHaveAttribute('href', `/payments/${id}`)
+  })
+
   it('distinguishes lifecycle statuses, funding, precise amounts and safe rejection reasons', async () => {
     vi.mocked(paymentsApi.list).mockResolvedValue(
       historyPage([
@@ -167,7 +180,9 @@ describe('payment and transaction history', () => {
   it('opens payment details and keeps payment navigation active', async () => {
     setup()
     const browser = userEvent.setup()
-    await browser.click(await screen.findByRole('link', { name: `View payment ${payment.id}` }))
+    await browser.click(
+      await screen.findByRole('link', { name: `View payment details ${payment.id}` }),
+    )
     expect(await screen.findByRole('heading', { name: 'Payment details' })).toBeVisible()
     expect(await screen.findByText(payment.id)).toBeVisible()
     expect(screen.getByRole('link', { name: 'Payments', current: 'page' })).toBeVisible()
@@ -292,7 +307,9 @@ describe('payment and transaction history', () => {
     await screen.findByText(/Money may already have moved/)
     await browser.click(screen.getByRole('link', { name: 'View payment history' }))
     expect(await screen.findByText(/Viewing history does not clear/)).toBeVisible()
-    await browser.click(await screen.findByRole('link', { name: `View payment ${payment.id}` }))
+    await browser.click(
+      await screen.findByRole('link', { name: `View payment details ${payment.id}` }),
+    )
     await screen.findByRole('heading', { name: 'Payment details' })
     await screen.findByText(payment.id)
     expect(sessionStorage.getItem('securepay.transfer.unresolved')).toBe('1')

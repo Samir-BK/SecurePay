@@ -90,7 +90,7 @@ export function AccountTransactions({ accountId }: { accountId: string }) {
                   <Button
                     component={Link}
                     to={`/payments/${row.paymentId}`}
-                    aria-label={`View payment ${row.paymentId}`}
+                    aria-label={`View payment details ${row.paymentId}`}
                     sx={{ mt: 2 }}
                   >
                     View payment details
