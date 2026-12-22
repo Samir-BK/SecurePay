@@ -11,6 +11,7 @@ import { TransferProvider } from '@/context/TransferProvider'
 import { paymentsApi } from '@/api/payments'
 import { transactionsApi } from '@/api/transactions'
 import { accountsApi } from '@/api/accounts'
+import { accountKeys } from '@/hooks/useAccounts'
 import { historyKeys } from '@/config/history-keys'
 import { historyPage, transaction } from '@/test/history'
 import { payment, payload } from '@/test/payments'
@@ -104,8 +105,8 @@ describe('payment and transaction history', () => {
     setup()
     expect(await screen.findByText(/€99,999,999,999,999,999.99/)).toBeVisible()
     expect(screen.getByText('Simulated funding source')).toBeVisible()
-    expect(screen.getByLabelText('Status: Pending')).toBeVisible()
-    expect(screen.getByLabelText('Status: Rejected')).toBeVisible()
+    expect(screen.getByLabelText('Status: Processing')).toBeVisible()
+    expect(screen.getByLabelText('Status: Unsuccessful')).toBeVisible()
     expect(screen.getByText(/No completed financial transaction was posted/)).toBeVisible()
     expect(screen.queryByText('PRIVATE_CODE')).not.toBeInTheDocument()
   })
@@ -300,4 +301,47 @@ describe('payment and transaction history', () => {
     expect(paymentsApi.transfer).toHaveBeenCalledTimes(1)
     expect(sessionStorage.getItem('securepay.transfer.unresolved')).toBe('1')
   })
+})
+
+it('shows a server-derived review state and refreshes financial reads after completion', async () => {
+  vi.mocked(paymentsApi.get).mockResolvedValue({
+    ...payment,
+    status: 'PENDING',
+    completedAt: null,
+    lifecycleStatus: 'UNDER_REVIEW',
+  })
+  const view = setup(`/payments/${payment.id}`)
+  const invalidate = vi.spyOn(view.cache, 'invalidateQueries')
+  expect(await screen.findByLabelText('Status: Under review')).toBeVisible()
+  expect(screen.getByRole('status', { name: 'Payment progress' })).toHaveTextContent(
+    'Under review. No completed financial transaction is confirmed.',
+  )
+  vi.mocked(paymentsApi.get).mockResolvedValue({ ...payment, lifecycleStatus: 'COMPLETED' })
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh payment' }))
+  expect(await screen.findByLabelText('Status: Completed')).toBeVisible()
+  await waitFor(() =>
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: accountKeys.all(owner.id) }),
+  )
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: historyKeys.transactions(owner.id) })
+  expect(paymentsApi.transfer).not.toHaveBeenCalled()
+})
+it('distinguishes processing and review without inventing fraud details', async () => {
+  vi.mocked(paymentsApi.list).mockResolvedValue(
+    historyPage([
+      { ...payment, status: 'PENDING', completedAt: null, lifecycleStatus: 'UNDER_REVIEW' },
+      {
+        ...payment,
+        id: account.id,
+        status: 'PENDING',
+        completedAt: null,
+        lifecycleStatus: 'PROCESSING',
+      },
+    ]),
+  )
+  setup()
+  expect(await screen.findByLabelText('Status: Under review')).toBeVisible()
+  expect(screen.getByLabelText('Status: Processing')).toBeVisible()
+  expect(
+    screen.queryByText(/fraud probability|threshold|model version|administrator justification/i),
+  ).not.toBeInTheDocument()
 })

@@ -16,6 +16,10 @@ import { PageHeader } from '@/components/PageHeader'
 import { LoadingState } from '@/components/LoadingState'
 import { AccountError } from '@/components/AccountError'
 import { EmptyState } from '@/components/EmptyState'
+import { PaymentProgress } from '@/components/PaymentProgress'
+import { PaymentRefreshNotice } from '@/components/PaymentRefreshNotice'
+import { paymentLifecycle } from '@/schemas/payment'
+import { useBoundedPaymentRefresh } from '@/hooks/useBoundedPaymentRefresh'
 import { StatusChip } from '@/components/StatusChip'
 import { useAccounts } from '@/hooks/useAccounts'
 import { useTransfer } from '@/hooks/useTransfer'
@@ -58,6 +62,13 @@ export function TransferPage() {
     return { ...props, inputRef: ref }
   }
   const intent = transfer.intent
+  const refresh = useBoundedPaymentRefresh(
+    `transfer:${intent?.paymentId ?? ''}`,
+    intent?.phase === 'pending' && intent.payment?.status === 'PENDING',
+    transfer.working,
+    false,
+    transfer.check,
+  )
   const source = query.data?.find(
     (a) => a.id === (intent?.payload.sourceAccountId ?? review?.sourceAccountId),
   )
@@ -96,7 +107,13 @@ export function TransferPage() {
           <Typography component="h2" variant="h3" ref={stepHeading} tabIndex={-1} sx={{ mb: 2 }}>
             Payment result
           </Typography>
-          {intent.payment && <StatusChip status={intent.payment.status} />}
+          {intent.payment && (
+            <>
+              <StatusChip status={paymentLifecycle(intent.payment)} />
+              <PaymentProgress payment={intent.payment} />
+            </>
+          )}
+          <PaymentRefreshNotice paused={refresh.paused} />
           <Typography sx={{ my: 2, overflowWrap: 'anywhere' }}>
             Amount: {formatMoney(parseBalance(intent.payload.amount))}
           </Typography>
@@ -124,8 +141,10 @@ export function TransferPage() {
             </Alert>
           ) : intent.phase === 'pending' ? (
             <Alert severity="info">
-              The payment is pending. It has not been confirmed as completed. Keep this page open
-              and check its status.
+              {intent.payment && paymentLifecycle(intent.payment) === 'UNDER_REVIEW'
+                ? 'The payment is under review. Approval does not guarantee completion.'
+                : 'The payment is pending. It has not been confirmed as completed.'}{' '}
+              Keep the original request and check its status.
             </Alert>
           ) : intent.phase === 'submitting' ? (
             <LoadingState label="Submitting the confirmed transfer…" />

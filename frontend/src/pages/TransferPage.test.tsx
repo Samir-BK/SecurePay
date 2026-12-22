@@ -188,3 +188,20 @@ describe('three-step transfer workflow', () => {
     view.unmount()
   })
 })
+
+it('shows a known under-review transfer and checks status without another POST', async () => {
+  vi.mocked(paymentsApi.transfer).mockResolvedValue({
+    payment: { ...payment, status: 'PENDING', completedAt: null, lifecycleStatus: 'UNDER_REVIEW' },
+    replayed: false,
+  })
+  setup()
+  const browser = await details()
+  await browser.click(screen.getByRole('button', { name: 'Review transfer' }))
+  await browser.click(screen.getByRole('button', { name: 'Confirm transfer' }))
+  expect(await screen.findByLabelText('Status: Under review')).toBeVisible()
+  expect(screen.getByRole('status', { name: 'Payment progress' })).toHaveTextContent('Under review')
+  await browser.click(screen.getByRole('button', { name: 'Check payment status' }))
+  expect(await screen.findByText('Transfer completed.')).toBeVisible()
+  expect(paymentsApi.transfer).toHaveBeenCalledTimes(1)
+  expect(paymentsApi.get).toHaveBeenCalledTimes(1)
+})

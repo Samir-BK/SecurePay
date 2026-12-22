@@ -4,6 +4,8 @@ import { paymentsApi } from '@/api/payments'
 import { transactionsApi } from '@/api/transactions'
 import { historyKeys } from '@/config/history-keys'
 import { useAuth } from '@/hooks/useAuth'
+import { useBoundedPaymentRefresh } from '@/hooks/useBoundedPaymentRefresh'
+import { usePaymentCompletion } from '@/hooks/usePaymentCompletion'
 import { retryAccounts } from '@/utils/account-errors'
 export function useHistoryPagination() {
   const [page, setPage] = useState(0)
@@ -20,25 +22,45 @@ export function useHistoryPagination() {
 }
 export function usePaymentHistory(page: number, size: number) {
   const { user } = useAuth()
-  return useQuery({
+  const query = useQuery({
     queryKey: historyKeys.paymentPage(user?.id ?? '', page, size),
     queryFn: ({ signal }) => paymentsApi.list(page, size, signal),
     enabled: user?.role === 'CUSTOMER',
-    retry: retryAccounts,
+    retry: false,
     staleTime: 0,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
+  usePaymentCompletion(query.data?.content)
+  const refresh = useBoundedPaymentRefresh(
+    `history:${page}:${size}`,
+    !!query.data?.content.some((p) => p.status === 'PENDING'),
+    query.isFetching,
+    query.isError,
+    query.refetch,
+  )
+  return { ...query, refreshPaused: refresh.paused }
 }
 export function usePayment(id: string, valid: boolean) {
   const { user } = useAuth()
-  return useQuery({
+  const query = useQuery({
     queryKey: historyKeys.payment(user?.id ?? '', id),
     queryFn: ({ signal }) => paymentsApi.get(id, signal),
     enabled: valid && user?.role === 'CUSTOMER',
-    retry: retryAccounts,
+    retry: false,
     staleTime: 0,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
+  usePaymentCompletion(query.data ? [query.data] : undefined)
+  const refresh = useBoundedPaymentRefresh(
+    `payment:${id}`,
+    query.data?.status === 'PENDING',
+    query.isFetching,
+    query.isError,
+    query.refetch,
+  )
+  return { ...query, refreshPaused: refresh.paused }
 }
 export function useTransactions(id: string, page: number, size: number) {
   const { user } = useAuth()

@@ -8,6 +8,7 @@ import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
 import { HistoryError } from '@/components/HistoryError'
 import { HistoryPagination } from '@/components/HistoryPagination'
+import { PaymentRefreshNotice } from '@/components/PaymentRefreshNotice'
 import { PaymentSummary } from '@/components/PaymentSummary'
 import { PaymentRecoveryNotice } from '@/components/PaymentRecoveryNotice'
 import { useHistoryPagination, usePaymentHistory } from '@/hooks/useHistory'
@@ -33,6 +34,7 @@ export function PaymentHistoryPage() {
         }
       />
       <PaymentRecoveryNotice />
+      <PaymentRefreshNotice paused={query.refreshPaused} />
       <Typography color="text.secondary" sx={{ mb: 2 }}>
         Newest first. Account identifiers below are UUIDs; counterparty account numbers are not
         returned.
@@ -62,7 +64,7 @@ export function PaymentHistoryPage() {
             >
               {query.data.content.map((payment) => (
                 <Paper component="li" key={payment.id} variant="outlined" sx={{ p: 3 }}>
-                  <PaymentSummary payment={payment} />
+                  <PaymentSummary payment={payment} showProgress={false} />
                   <Button
                     component={Link}
                     to={`/payments/${payment.id}`}
