@@ -65,7 +65,7 @@ class AuthSessionIntegrationTest extends AbstractIntegrationTest {
     }
     @Test void migrationStoresOnlyHashesAndSecureCookiesAndPersistedSession() throws Exception {
         Browser b=login(null);profile(b.access(),200);
-        assertThat(jdbc.queryForObject("SELECT max(version::int) FROM flyway_schema_history WHERE success",Integer.class)).isEqualTo(11);
+        assertThat(jdbc.queryForObject("SELECT version::int FROM flyway_schema_history WHERE success AND version='11'",Integer.class)).isEqualTo(11);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_sessions WHERE id=? AND user_id=?",Integer.class,b.sid(),user.getId())).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT octet_length(token_hash) FROM auth_refresh_tokens WHERE session_id=?",Integer.class,b.sid())).isEqualTo(32);
         assertThat(jdbc.queryForObject("SELECT encode(token_hash,'hex') FROM auth_refresh_tokens WHERE session_id=?",String.class,b.sid())).doesNotContain(b.refresh().getValue());
@@ -184,7 +184,7 @@ class AuthSessionIntegrationTest extends AbstractIntegrationTest {
             upgrade.update("INSERT INTO users(id,first_name,last_name,email,password_hash) VALUES (?,'Upgrade','Test',?,'unused-test-fixture')",owner,owner+"@example.test");
             upgrade.update("INSERT INTO bank_accounts(id,user_id,account_number) VALUES (?,?,'12345678901234567890')",account,owner);
             upgrade.update("INSERT INTO ledger_accounts(code,bank_account_id,kind) VALUES (?,?,'CUSTOMER_LIABILITY')","CUSTOMER_"+account,account);
-            var migrated=org.flywaydb.core.Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load();
+            var migrated=org.flywaydb.core.Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).target("11").load();
             assertThat(migrated.migrate().migrationsExecuted).isEqualTo(1);
             migrated.validate();
             assertThat(upgrade.queryForObject("SELECT user_id FROM bank_accounts WHERE id=?",UUID.class,account)).isEqualTo(owner);

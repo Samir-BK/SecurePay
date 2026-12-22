@@ -7,4 +7,6 @@ public record AuthResponse(
     long expiresIn,
     UserResponse user
 
-) {}
+) {
+    @Override public String toString() { return "AuthResponse[redacted]"; }
+}

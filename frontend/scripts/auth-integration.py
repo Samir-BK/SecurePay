@@ -69,8 +69,15 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
             time.sleep(0.5)
         api_port = port()
         log = open(Path(directory) / "backend.log", "w")
+        # Exercise the real early-startup secret loader; never leave credentials in repository files.
+        api_env = dict(env)
+        for secret_name in ("DB_PASSWORD", "JWT_SECRET"):
+            secret_path = Path(directory) / (secret_name.lower() + ".secret")
+            secret_path.write_text(api_env.pop(secret_name), encoding="utf-8")
+            secret_path.chmod(0o600)
+            api_env[secret_name + "_FILE"] = str(secret_path)
         api = subprocess.Popen(["java", "-jar", str(build_backend / "target/securepay-0.0.1-SNAPSHOT.jar"),
-                                "--server.address=127.0.0.1", f"--server.port={api_port}"], cwd=directory, env=env, stdout=log, stderr=log, start_new_session=True)
+                                "--server.address=127.0.0.1", f"--server.port={api_port}"], cwd=directory, env=api_env, stdout=log, stderr=log, start_new_session=True)
         processes.append(api)
         ready(f"http://127.0.0.1:{api_port}/actuator/health", api)
         # All fixture mutations target only the new disposable database and backend.
