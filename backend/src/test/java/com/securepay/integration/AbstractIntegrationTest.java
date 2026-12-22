@@ -42,6 +42,14 @@ public abstract class AbstractIntegrationTest {
         registry.add("securepay.jwt.audience", () -> "securepay-api");
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.securepay.service.AuthSessionService authSessions;
+
+    /** Test-only fixture: mint through the actual persisted-session authority, never bypass validation. */
+    protected String sessionToken(com.securepay.entity.User user) {
+        return authSessions.login(com.securepay.mapper.UserMapper.toResponse(user),null).auth().accessToken();
+    }
+
     private static String generateJwtSecret() {
 
         byte[] key = new byte[32];

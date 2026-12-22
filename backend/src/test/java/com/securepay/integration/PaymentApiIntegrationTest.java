@@ -65,7 +65,7 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String token(User user) {
-        return jwtService.generateToken(UserMapper.toResponse(users.findById(user.getId()).orElseThrow()));
+        return sessionToken(users.findById(user.getId()).orElseThrow());
     }
 
     private MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder request, String token) {

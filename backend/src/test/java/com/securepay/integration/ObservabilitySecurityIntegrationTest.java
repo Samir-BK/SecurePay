@@ -35,9 +35,9 @@ class ObservabilitySecurityIntegrationTest extends AbstractIntegrationTest {
     @BeforeEach void setup() {
         admin=users.saveAndFlush(new User("Ops","Admin",UUID.randomUUID()+"@example.com","not-a-real-password"));
         jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?",admin.getId());
-        adminToken=jwt.generateToken(UserMapper.toResponse(users.findById(admin.getId()).orElseThrow()));
+        adminToken=sessionToken(users.findById(admin.getId()).orElseThrow());
         customer=users.saveAndFlush(new User("Ops","Customer",UUID.randomUUID()+"@example.com","not-a-real-password"));
-        customerToken=jwt.generateToken(UserMapper.toResponse(customer));
+        customerToken=sessionToken(customer);
     }
     @Test void publicHealthRemainsStatusOnlyAndUpWithoutKafka() throws Exception {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk()).andExpect(content().json("{\"status\":\"UP\"}"))

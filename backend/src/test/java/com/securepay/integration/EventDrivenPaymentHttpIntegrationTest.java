@@ -111,6 +111,11 @@ class EventDrivenPaymentHttpIntegrationTest {
     }
     private Reply send(String method,String path,String token,String key,String body) throws Exception {
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).timeout(Duration.ofSeconds(15)).header("Accept","application/json");
+        if (path.equals("/api/auth/login")) {
+            var csrfResponse = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/csrf")).GET().build(), HttpResponse.BodyHandlers.ofString());
+            String csrf = JSON.readTree(csrfResponse.body()).path("token").asString();
+            builder.header("X-CSRF-TOKEN", csrf).header("Cookie", "securepay_csrf=" + csrf);
+        }
         if(token!=null) builder.header("Authorization","Bearer "+token);
         if(key!=null) builder.header("Idempotency-Key",key);
         if(body!=null) builder.header("Content-Type","application/json");

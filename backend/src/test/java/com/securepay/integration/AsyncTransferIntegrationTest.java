@@ -126,7 +126,9 @@ class AsyncTransferIntegrationTest {
     private com.securepay.dto.response.PaymentResponse accept(String amount,String key) {
         activate(); return transfers.transfer(sender.getId(),source,destination,new BigDecimal(amount),key);
     }
-    private String token(User user) { return jwt.generateToken(UserMapper.toResponse(users.findById(user.getId()).orElseThrow())); }
+    @Autowired private com.securepay.service.AuthSessionService authSessions;
+    private String sessionToken(User user) { return authSessions.login(UserMapper.toResponse(user),null).auth().accessToken(); }
+    private String token(User user) { return sessionToken(users.findById(user.getId()).orElseThrow()); }
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(String key,String amount) {
         return post("/api/payments/transfers").header("Authorization","Bearer "+token(sender))
                 .header("Idempotency-Key",key).contentType(MediaType.APPLICATION_JSON)

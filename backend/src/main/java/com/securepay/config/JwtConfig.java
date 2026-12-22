@@ -85,6 +85,7 @@ public class JwtConfig {
                 }
 
                 UUID.fromString(jwt.getSubject());
+                UUID.fromString(jwt.getClaimAsString("sid"));
 
                 Role.valueOf(jwt.getClaimAsString("role"));
 

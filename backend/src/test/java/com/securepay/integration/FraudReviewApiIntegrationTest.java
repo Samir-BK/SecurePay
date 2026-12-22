@@ -114,7 +114,7 @@ class FraudReviewApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM (SELECT j.id FROM ledger_journals j JOIN payments p ON p.id=j.payment_id LEFT JOIN ledger_entries e ON e.journal_id=j.id GROUP BY j.id,p.amount HAVING count(e.id)<>2 OR coalesce(sum(e.amount) FILTER(WHERE e.side='DEBIT'),0)<>p.amount OR coalesce(sum(e.amount) FILTER(WHERE e.side='CREDIT'),0)<>p.amount) bad",Long.class)).isZero();
     }
 
-    private String token(User user) { return jwtService.generateToken(UserMapper.toResponse(users.findById(user.getId()).orElseThrow())); }
+    private String token(User user) { return sessionToken(users.findById(user.getId()).orElseThrow()); }
     private MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder request) {
         return request.header("Authorization","Bearer "+token(admin));
     }

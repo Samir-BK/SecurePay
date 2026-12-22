@@ -77,7 +77,7 @@ class JwtServiceTest {
     @Test
     void shouldGenerateValidToken() {
 
-        String token = jwtService.generateToken(user);
+        String token = jwtService.generateToken(user,UUID.randomUUID());
 
         assertNotNull(token);
         assertEquals(3, token.split("\\.").length);
@@ -89,7 +89,7 @@ class JwtServiceTest {
     void shouldContainCorrectUserIdentity() {
 
         Jwt jwt = jwtDecoder.decode(
-                jwtService.generateToken(user)
+                jwtService.generateToken(user,UUID.randomUUID())
         );
 
         assertEquals(user.id().toString(), jwt.getSubject());
@@ -99,7 +99,7 @@ class JwtServiceTest {
     void shouldContainCorrectRole() {
 
         Jwt jwt = jwtDecoder.decode(
-                jwtService.generateToken(user)
+                jwtService.generateToken(user,UUID.randomUUID())
         );
 
         assertEquals("CUSTOMER", jwt.getClaimAsString("role"));
@@ -109,7 +109,7 @@ class JwtServiceTest {
     void shouldHaveCorrectExpiration() {
 
         Jwt jwt = jwtDecoder.decode(
-                jwtService.generateToken(user)
+                jwtService.generateToken(user,UUID.randomUUID())
         );
 
         assertNotNull(jwt.getIssuedAt());
@@ -126,11 +126,11 @@ class JwtServiceTest {
     void shouldGenerateUniqueTokenIdentifiers() {
 
         Jwt first = jwtDecoder.decode(
-                jwtService.generateToken(user)
+                jwtService.generateToken(user,UUID.randomUUID())
         );
 
         Jwt second = jwtDecoder.decode(
-                jwtService.generateToken(user)
+                jwtService.generateToken(user,UUID.randomUUID())
         );
 
         assertNotNull(first.getId());
@@ -160,7 +160,7 @@ class JwtServiceTest {
     @Test
     void shouldRejectTamperedSignature() {
 
-        String token = jwtService.generateToken(user);
+        String token = jwtService.generateToken(user,UUID.randomUUID());
 
         String[] parts = token.split("\\.");
 
@@ -248,6 +248,7 @@ class JwtServiceTest {
                 .audience(List.of(AUDIENCE))
                 .issuedAt(Instant.now())
                 .id(UUID.randomUUID().toString())
+                .claim("sid",UUID.randomUUID().toString())
                 .claim("role", "CUSTOMER")
                 .build();
 
@@ -270,6 +271,7 @@ class JwtServiceTest {
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(EXPIRATION))
                 .id(UUID.randomUUID().toString())
+                .claim("sid",UUID.randomUUID().toString())
                 .claim("role", "CUSTOMER")
                 .build();
 
@@ -304,10 +306,21 @@ class JwtServiceTest {
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
                 .id(UUID.randomUUID().toString())
+                .claim("sid",UUID.randomUUID().toString())
                 .claim("role", "CUSTOMER")
                 .build();
 
         return encodeToken(encoder, claims);
+    }
+
+    @Test
+    void shouldRejectLegacyJwtWithoutSessionIdentity() {
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder().issuer(ISSUER).audience(List.of(AUDIENCE))
+                .subject(user.id().toString()).issuedAt(now).expiresAt(now.plusSeconds(60))
+                .id(UUID.randomUUID().toString()).claim("role", "CUSTOMER").build();
+        String legacy = encodeToken(jwtEncoder, claims);
+        assertThrows(JwtException.class, () -> jwtDecoder.decode(legacy));
     }
 
     private String encodeToken(
