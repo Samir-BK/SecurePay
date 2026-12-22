@@ -3,6 +3,9 @@ import type { ChipProps } from '@mui/material/Chip'
 import type { UiStatus } from '@/types/ui'
 
 const presentation: Record<UiStatus, { label: string; color: ChipProps['color'] }> = {
+  PROCESSING: { label: 'Processing', color: 'info' },
+  UNDER_REVIEW: { label: 'Under review', color: 'warning' },
+  UNSUCCESSFUL: { label: 'Unsuccessful', color: 'error' },
   PREVIEW: { label: 'Preview', color: 'default' },
   PENDING: { label: 'Pending', color: 'warning' },
   COMPLETED: { label: 'Completed', color: 'success' },
