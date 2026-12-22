@@ -25,7 +25,8 @@ public final class FraudReviewQueryMapper {
         var payment = new PaymentResponse(id(rs,"payment_id"), PaymentType.valueOf(rs.getString("payment_type")),
                 id(rs,"source_account_id"), id(rs,"destination_account_id"), rs.getBigDecimal("amount"),
                 rs.getString("currency"), PaymentStatus.valueOf(rs.getString("payment_status")), rs.getString("failure_code"),
-                time(rs,"payment_created_at"), time(rs,"completed_at"));
+                time(rs,"payment_created_at"), time(rs,"completed_at"),
+                PaymentLifecycleStatus.from(PaymentStatus.valueOf(rs.getString("payment_status")), "PENDING".equals(rs.getString("status"))));
         var assessment = new FraudReviewDetailsResponse.Assessment(id(rs,"assessment_id"), id(rs,"request_event_id"),
                 id(rs,"result_event_id"), rs.getInt("generation"), rs.getInt("request_schema_version"),
                 rs.getString("policy_version"), rs.getString("result_model_version"),
