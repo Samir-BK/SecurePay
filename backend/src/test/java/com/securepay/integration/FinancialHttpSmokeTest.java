@@ -99,7 +99,7 @@ class FinancialHttpSmokeTest extends AbstractIntegrationTest {
     private void assertSafePayment(HttpResponse<String> response) {
         Map<String, Object> fields = JsonPath.read(response.body(), "$");
         assertThat(fields.keySet()).containsOnly("id", "type", "sourceAccountId", "destinationAccountId", "amount",
-                "currency", "status", "failureCode", "createdAt", "completedAt");
+                "currency", "status", "failureCode", "createdAt", "completedAt", "lifecycleStatus");
     }
 
     private long count(String sql, Object... args) { return jdbc.queryForObject(sql, Long.class, args); }
@@ -139,6 +139,7 @@ class FinancialHttpSmokeTest extends AbstractIntegrationTest {
         status(funding, 201);
         assertSafePayment(funding);
         assertThat(text(funding, "$.status")).isEqualTo("COMPLETED");
+        assertThat(text(funding, "$.lifecycleStatus")).isEqualTo("COMPLETED");
         UUID fundingId = UUID.fromString(text(funding, "$.id"));
         assertThat(funding.headers().firstValue("Idempotent-Replay")).contains("false");
         var fundingReplay = send("POST", "/api/admin/payments/funding", adminToken, "smoke-funding", fundingBody);
@@ -206,7 +207,7 @@ class FinancialHttpSmokeTest extends AbstractIntegrationTest {
             List<Map<String,Object>> rows = JsonPath.read(history.body(), "$.content");
             for (var row : rows) {
                 assertThat(row.keySet()).containsOnly("id", "type", "sourceAccountId", "destinationAccountId", "amount",
-                        "currency", "status", "failureCode", "createdAt", "completedAt");
+                        "currency", "status", "failureCode", "createdAt", "completedAt", "lifecycleStatus");
                 paymentIds.add((String) row.get("id"));
             }
         }
