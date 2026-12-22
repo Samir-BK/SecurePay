@@ -20,6 +20,68 @@ describe('authenticated transport', () => {
     const plain = await apiClient.get('/users/me', { adapter })
     expect(plain.config.headers.get('Authorization')).toBeUndefined()
   })
+
+  it('renews and replays a read once, but never repeats a financial mutation', async () => {
+    let token = 'old'
+    const renew = vi.fn(() => {
+      token = 'new'
+      return Promise.resolve()
+    })
+    const expire = vi.fn()
+    cleanup = bindSession(
+      () => token,
+      expire,
+      () => 1,
+      renew,
+    )
+    let calls = 0
+    const expired: AxiosAdapter = (config) => {
+      calls++
+      if (config.headers.get('Authorization') === 'Bearer old')
+        return Promise.reject(
+          new AxiosError('Expired', '', config, null, {
+            status: 401,
+            statusText: '',
+            data: {},
+            headers: new AxiosHeaders(),
+            config,
+          }),
+        )
+      return adapter(config)
+    }
+    await apiClient.get('/accounts', { adapter: expired })
+    expect(calls).toBe(2)
+    expect(renew).toHaveBeenCalledTimes(1)
+    token = 'old'
+    calls = 0
+    await expect(apiClient.post('/payments/transfers', {}, { adapter: expired })).rejects.toThrow(
+      'Expired',
+    )
+    expect(calls).toBe(1)
+    expect(expire).not.toHaveBeenCalled()
+  })
+  it('accepts a same-session response after renewal but fences a genuine session switch', async () => {
+    let token = 'old',
+      revision = 1
+    cleanup = bindSession(
+      () => token,
+      vi.fn(),
+      () => revision,
+      () => Promise.resolve(),
+    )
+    const rotating: AxiosAdapter = (config) => {
+      token = 'new'
+      return adapter(config)
+    }
+    await expect(apiClient.get('/accounts', { adapter: rotating })).resolves.toBeDefined()
+    const switching: AxiosAdapter = (config) => {
+      revision++
+      return adapter(config)
+    }
+    await expect(apiClient.get('/accounts', { adapter: switching })).rejects.toThrow(
+      'Session changed',
+    )
+  })
   it('refuses missing sessions', async () => {
     cleanup = bindSession(() => null, vi.fn())
     await expect(apiClient.get('/users/me', { adapter })).rejects.toThrow('Session unavailable')

@@ -33,7 +33,15 @@ vi.mock('@/api/transactions', () => ({
       .mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0n, totalPages: 0 }),
   },
 }))
-vi.mock('@/api/auth', () => ({ authApi: { login: vi.fn(), profile: vi.fn(), register: vi.fn() } }))
+vi.mock('@/api/auth', () => ({
+  authApi: {
+    refresh: vi.fn(),
+    logout: vi.fn(),
+    login: vi.fn(),
+    profile: vi.fn(),
+    register: vi.fn(),
+  },
+}))
 vi.mock('@/api/accounts', () => ({
   accountsApi: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), create: vi.fn() },
 }))
@@ -62,7 +70,12 @@ async function credentials() {
   return browser
 }
 beforeEach(() => {
+  sessionStorage.clear()
+  vi.mocked(authApi.refresh).mockRejectedValue({ response: { status: 401 } })
+  vi.mocked(authApi.logout).mockResolvedValue(undefined)
   vi.resetAllMocks()
+  vi.mocked(authApi.refresh).mockRejectedValue({ response: { status: 401 } })
+  vi.mocked(authApi.logout).mockResolvedValue(undefined)
   vi.mocked(adminApi.status).mockResolvedValue({
     status: 'UP',
     message: 'Administrator access granted',
@@ -74,7 +87,7 @@ beforeEach(() => {
   vi.mocked(accountsApi.get).mockResolvedValue(account)
   setViewport(1280)
   vi.mocked(authApi.login).mockResolvedValue({
-    accessToken: `x.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 }))}.x`,
+    accessToken: `x.${btoa(JSON.stringify({ sid: '550e8400-e29b-41d4-a716-446655440001', exp: Math.floor(Date.now() / 1000) + 60 }))}.x`,
     tokenType: 'Bearer',
     expiresIn: 60,
     user: profile,
