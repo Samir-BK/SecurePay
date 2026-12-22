@@ -1,5 +1,10 @@
 # Payment REST API (Milestone 4.6)
 
+**Current Phase 8.6 extension:** [customer lifecycle contract](../../docs/customer-payment-lifecycle.md)
+adds a safe `lifecycleStatus` field while preserving original financial `status`, endpoints,
+ownership, idempotency and recovery semantics. Processing/review is not completion; private
+ML/admin evidence is never included. The sections below preserve their historical scope.
+
 **Current Phase 6 contract:** endpoints/DTOs and default synchronous behavior are preserved.
 The opt-in request/terminal relay, validated result consumer and bounded deferred worker
 are implemented. After a separately approved cutover, transfers return 201/PENDING and

@@ -447,3 +447,11 @@ queue/details, approve/reject commands and paginated canonical audit history. Re
 distinguish a final review decision from payment completion and preserve original ML
 evidence. Typed filters, bounded deterministic pagination, safe DTOs and existing JWT
 security are retained. No frontend or default asynchronous activation is included.
+
+### Phase 8.6 — customer payment lifecycle
+
+Customer transfer results/history/details now distinguish processing, under review, completed
+and unsuccessful outcomes through an additive safe lifecycle status. Bounded GET refresh
+and completion-driven financial-cache invalidation preserve original payment idempotency
+and uncertainty recovery. See [the customer lifecycle contract](docs/customer-payment-lifecycle.md).
+Posting/fraud gates and default-disabled asynchronous admission are unchanged.

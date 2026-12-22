@@ -329,3 +329,14 @@ outcomes; no automatic decision POST retries or new backend gates are introduced
 See [UI architecture, routes, recovery and testing](docs/fraud-reviews.md) and the
 [backend API contract](../docs/fraud-review-api.md). Asynchronous admission stays disabled
 by default.
+
+## Customer payment status — Phase 8.6
+
+Transfer results, payment history and payment details distinguish processing, under review,
+completed and unsuccessful payments using a safe server-derived lifecycle field. Original
+financial status stays authoritative. Customer details/results include a progress indicator
+and bounded GET refresh (up to 12 automatic attempts, five-second gaps, then manual checks).
+Confirmed completion invalidates owner-scoped account and transaction reads; history views
+do not clear uncertain-transfer recovery warnings or replace original keys/payloads.
+See [API mapping, privacy, refresh limits and testing](../docs/customer-payment-lifecycle.md).
+No financial posting rule or default asynchronous-admission flag changes.

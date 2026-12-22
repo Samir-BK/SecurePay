@@ -1,6 +1,42 @@
 # SecurePay — Development Plan
 
-## Current milestone — Phase 8.5
+## Current milestone — Phase 8.6
+
+The [customer payment lifecycle](docs/customer-payment-lifecycle.md) adds safe server-derived
+PROCESSING/UNDER_REVIEW/COMPLETED/UNSUCCESSFUL presentation alongside unchanged financial
+status. Ownership is checked before batched pending-review projection; no model/admin
+evidence is returned. Transfer response projection preserves post-commit recovery metadata.
+Frontend results/history/details retain exact-money parsing, original intent semantics and
+session isolation while adding accessible progress, up to 12 automatic GET refreshes with
+five-second gaps, manual fallback and owner-scoped completion invalidation. History views
+never clear uncertainty markers or retry financial POSTs.
+
+Runtime financial services, review execution, V1–V10, Docker/configuration defaults and
+asynchronous admission remain unchanged.
+
+**Verified 2026-12-21 UTC:** 102 targeted backend tests passed; the complete Java 21
+backend suite passed **669 tests in 49 classes**, zero failures/errors/skips (19 new cases).
+The real PostgreSQL/Kafka/HTTP regressions retain exact response-field allowlists with only
+the safe lifecycle addition, and verify processing/review/completion transitions alongside
+existing financial integrity. New persistence/API tests cover ownership, privacy, approved
+but pending/held work, insufficient funds, replay, batch projection and recovery metadata
+when a response read fails after posting commits.
+
+The complete frontend suite passed **383 tests in 27 files** (22 new cases) on Node 24.21.0.
+Lint with zero warnings, strict type checking, full formatting and production build passed.
+Tests cover legacy/new DTOs, contradictory metadata, exact money, bounded GET budgets,
+terminal/error/unmount cancellation, ownership/session isolation, completion invalidation,
+review progress and unchanged original-intent warnings/retries. A reproduced late refresh
+failure could pause a new same-actor session; an active-session fence and regression test
+fix that issue. Existing compiler/JVM-agent and JSDOM canvas warnings remain unsuppressed.
+
+Source/resource preservation, documentation links/formatting and sensitive-data checks
+passed. No new Playwright/full-stack customer-browser or Python run is claimed; backend
+HTTP/Kafka tests and frontend JSDOM tests are distinct evidence. Timer-driven checks are
+bounded, not a global rate limit or completion deadline; manual reconciliation/recovery
+still applies to uncertain, held and expired work. Changes remain uncommitted/unstaged.
+
+## Completed milestone — Phase 8.5
 
 The [admin review frontend](frontend/docs/fraud-reviews.md) adds protected lazy-loaded
 queue, investigation and audit routes with real API reads, supported validated filters,
