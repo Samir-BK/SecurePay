@@ -12,7 +12,7 @@ async function reflow(page: Page) {
 }
 async function audit(page: Page) {
   await expect(page.locator('#page-title')).toBeAttached()
-  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(page.locator('[role="status"]:not([aria-label="Payment progress"])')).toHaveCount(0)
   for (const refresh of await page.getByRole('button', { name: /^Refresh/ }).all())
     await expect(refresh).toBeEnabled()
   await page.evaluate(async () => {

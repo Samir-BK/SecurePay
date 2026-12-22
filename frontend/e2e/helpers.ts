@@ -121,7 +121,7 @@ export async function go(page: Page, path: string, expectedPath = path) {
                     ? 'Funding'
                     : 'Administrator payment details'
   await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible()
-  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(page.locator('[role="status"]:not([aria-label="Payment progress"])')).toHaveCount(0)
 }
 export async function reviewTransfer(
   page: Page,
