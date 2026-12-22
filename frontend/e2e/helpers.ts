@@ -38,7 +38,10 @@ export async function register(request: APIRequestContext): Promise<Actor> {
   })
   expect(response.status()).toBe(201)
   const user = identitySchema.parse(await response.json())
-  const login = await request.post('/api/auth/login', { data: { email, password } })
+  const login = await request.post('/api/auth/login', {
+    data: { email, password },
+    headers: await csrfHeaders(request),
+  })
   const { accessToken: token } = z.object({ accessToken: z.string() }).parse(await login.json())
   const account = await request.post('/api/accounts', {
     headers: { Authorization: `Bearer ${token}` },
@@ -48,6 +51,7 @@ export async function register(request: APIRequestContext): Promise<Actor> {
 }
 export async function adminToken(request: APIRequestContext) {
   const response = await request.post('/api/auth/login', {
+    headers: await csrfHeaders(request),
     data: { email: fixture.adminEmail, password: fixture.adminPassword },
   })
   return z.object({ accessToken: z.string() }).parse(await response.json()).accessToken
@@ -174,4 +178,11 @@ export function postings(accountId: string, expected: number) {
       `SELECT count(*) FROM bank_accounts b WHERE id='${safe}' AND balance <> (SELECT coalesce(sum(CASE WHEN e.side='CREDIT' THEN e.amount ELSE -e.amount END),0) FROM ledger_accounts a JOIN ledger_entries e ON e.ledger_account_id=a.id WHERE a.bank_account_id=b.id)`,
     ),
   ).toBe('0')
+}
+
+async function csrfHeaders(request: APIRequestContext) {
+  const response = await request.get('/api/auth/csrf')
+  const { token } = z.object({ token: z.string() }).parse(await response.json())
+  // Fixture logins are independent devices; never revoke another fixture's session.
+  return { 'X-CSRF-TOKEN': token, Cookie: `securepay_csrf=${token}` }
 }

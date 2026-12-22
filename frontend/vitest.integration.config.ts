@@ -32,6 +32,7 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   test: {
     environment: 'node',
+    setupFiles: ['./src/integration/cookie-transport.ts'],
     provide: { transferFixture, fundingFixture },
     include: ['src/integration/**/*.integration.ts'],
     testTimeout: 20000,
