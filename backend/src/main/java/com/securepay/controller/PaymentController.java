@@ -9,6 +9,10 @@ import org.springframework.web.bind.annotation.*;
 import com.securepay.dto.request.TransferPaymentRequest;
 import com.securepay.dto.response.PageResponse;
 import com.securepay.dto.response.PaymentResponse;
+import com.securepay.dto.response.PaymentSubmission;
+import com.securepay.exception.PaymentProcessingException;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import com.securepay.service.PaymentQueryService;
 import com.securepay.service.TransferService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,8 +33,17 @@ public class PaymentController {
     @PostMapping("/transfers")
     public ResponseEntity<PaymentResponse> transfer(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody TransferPaymentRequest body, HttpServletRequest request) {
-        return PaymentApiSupport.response(transfers.submitTransfer(UUID.fromString(jwt.getSubject()),
-                body.sourceAccountId(), body.destinationAccountId(), body.amount(), PaymentApiSupport.key(request)), false);
+        UUID actor = UUID.fromString(jwt.getSubject());
+        var submission = transfers.submitTransfer(actor, body.sourceAccountId(), body.destinationAccountId(),
+                body.amount(), PaymentApiSupport.key(request));
+        try {
+            // Read the committed, owner-scoped presentation snapshot; never alter posting behavior.
+            var current = queries.getCustomerPayment(actor, submission.payment().id());
+            return PaymentApiSupport.response(new PaymentSubmission(current, submission.created()), false);
+        } catch (DataAccessException | TransactionException | IllegalStateException unavailable) {
+            // A response projection can fail after acceptance/posting committed. Preserve recovery metadata.
+            throw new PaymentProcessingException(submission.payment().id(), submission.created(), unavailable);
+        }
     }
 
     @GetMapping("/{id}")

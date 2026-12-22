@@ -1,6 +1,12 @@
 package com.securepay.service;
 
 import java.util.UUID;
+import java.util.List;
+import org.springframework.transaction.annotation.Isolation;
+import com.securepay.enums.PaymentStatus;
+import com.securepay.enums.PaymentLifecycleStatus;
+import com.securepay.repository.PaymentLifecycleRepository;
+import com.securepay.entity.Payment;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
@@ -19,29 +25,36 @@ import com.securepay.repository.PaymentRepository;
 import com.securepay.repository.UserRepository;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class PaymentQueryService {
     private final UserRepository users;
+    private final PaymentLifecycleRepository lifecycles;
     private final BankAccountRepository accounts;
     private final PaymentRepository payments;
     private final LedgerEntryRepository entries;
 
     public PaymentQueryService(UserRepository users, BankAccountRepository accounts,
-            PaymentRepository payments, LedgerEntryRepository entries) {
+            PaymentRepository payments, LedgerEntryRepository entries, PaymentLifecycleRepository lifecycles) {
         this.users = users;
         this.accounts = accounts;
         this.payments = payments;
         this.entries = entries;
+        this.lifecycles = lifecycles;
     }
 
     public PaymentResponse getCustomerPayment(UUID actorId, UUID paymentId) {
         requireCustomer(actorId);
-        return payments.findVisibleById(paymentId, actorId).map(PaymentMapper::toResponse).orElseThrow(PaymentNotFoundException::new);
+        Payment payment = payments.findVisibleById(paymentId, actorId).orElseThrow(PaymentNotFoundException::new);
+        return project(payment);
     }
 
     public PageResponse<PaymentResponse> listCustomerPayments(UUID actorId, int page, int size) {
         requireCustomer(actorId);
-        return PageResponse.from(payments.findVisibleTo(actorId, pageRequest(page, size)).map(PaymentMapper::toResponse));
+        var visible = payments.findVisibleTo(actorId, pageRequest(page, size));
+        var pendingReviews = lifecycles.pendingReviewPayments(visible.getContent().stream()
+                .filter(p -> p.getStatus() == PaymentStatus.PENDING).map(Payment::getId).toList());
+        return PageResponse.from(visible.map(p -> PaymentMapper.toResponse(p,
+                PaymentLifecycleStatus.from(p.getStatus(), pendingReviews.contains(p.getId())))));
     }
 
     public PageResponse<TransactionResponse> transactions(UUID actorId, UUID accountId, int page, int size) {
@@ -54,7 +67,13 @@ public class PaymentQueryService {
         FundingAuthorization.requirePrincipal(actorId);
         FundingAuthorization.requireEligibleAdmin(users.findById(actorId)
                 .orElseThrow(() -> new AccessDeniedException("Eligible payment actor is required")));
-        return payments.findById(paymentId).map(PaymentMapper::toResponse).orElseThrow(PaymentNotFoundException::new);
+        return project(payments.findById(paymentId).orElseThrow(PaymentNotFoundException::new));
+    }
+
+    private PaymentResponse project(Payment payment) {
+        var pending = lifecycles.pendingReviewPayments(payment.getStatus() == PaymentStatus.PENDING
+                ? List.of(payment.getId()) : List.of());
+        return PaymentMapper.toResponse(payment, PaymentLifecycleStatus.from(payment.getStatus(), pending.contains(payment.getId())));
     }
 
     private void requireCustomer(UUID actorId) {
