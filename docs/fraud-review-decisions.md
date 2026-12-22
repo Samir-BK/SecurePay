@@ -1,13 +1,11 @@
 # Fraud review decisions and recovery — Phase 8.3
 
-**Current REST extension:** [Phase 8.4 API contracts](fraud-review-api.md) expose the
-existing decision service and safe investigation/audit reads; this document retains
-its original milestone scope. No frontend or admission activation is added.
-
-This milestone adds authenticated administrator decision commands to
-`FraudReviewService` on `feature/fraud-review-audit`. There are **no new REST endpoints
-or frontend features**. Async admission, Kafka provisioning/publisher/consumer defaults,
-ML evidence and financial amount handling remain unchanged.
+**Completed Phase 8 scope:** [REST decisions and reads](fraud-review-api.md),
+[admin UI](../frontend/docs/fraud-reviews.md) and [customer lifecycle](customer-payment-lifecycle.md)
+are implemented on top of this service. See [completion](phase-8-completion.md) and
+[real-model/crash/browser evidence](phase-8-integration-review.md). The original 8.3
+validation below is historical; the final backend count is 676 and overall count 1,522.
+Admission, Kafka/client defaults, original ML evidence and financial rules are unchanged.
 
 ## Commands, identity and identical retries
 
@@ -31,7 +29,7 @@ accepted correlated assessment/binding/receipt. Technical/eligibility holds are 
 cleared through this command. Approval additionally requires a current eligible source
 actor and fresh eligible v2 model/policy evidence. Rejection can close an active review
 after expiry or policy revocation because it grants no money; it cannot clear unrelated
-holds. Raw reviewer identity or status supplied by a future HTTP body must never become
+holds. Raw reviewer identity or status supplied by an HTTP body must never become
 authoritative. Not-found/conflict/validation exceptions are service-domain errors;
 HTTP mappings are deferred to the REST milestone.
 
@@ -191,8 +189,9 @@ expected zero/one journal. Late outbox failure rolls all financial effects back 
 the prior approval remains durable.
 
 Recovery tests inject interruption after approval commit, abandon/expire a durable
-claim, force a real PostgreSQL late-effect failure and exhaust retries. They are not
-an OS-kill, multi-node failover, broker disaster-restore or production load qualification. All resources are disposable; no development data or ML
+claim, force a real PostgreSQL late-effect failure and exhaust retries. Those original 8.3 tests were not an OS-kill qualification. Milestone 8.7 subsequently
+verified actual backend SIGKILL and natural lease recovery; multi-node failover, broker
+disaster restore and production load remain unqualified. All resources are disposable; no development data or ML
 artifacts are modified.
 
 Run from `backend/` with Java 21 and Docker:
@@ -205,6 +204,6 @@ Run from `backend/` with Java 21 and Docker:
 Original assessment deadlines remain bounded to five minutes. Expired approvals or
 HELD work cannot be made postable by rewriting deadlines, verdicts or final review
 metadata. Reassessment/generation advancement, audited intervention/adoption of old
-metadata-only decisions, dedicated metrics, REST exception mappings, decision endpoints
-and review frontend remain future work. Async admission stays disabled by default;
+metadata-only decisions and dedicated metrics remain future work. Decision REST endpoints,
+consistent API errors and the review frontend are implemented in 8.4/8.5. Async admission stays disabled by default;
 no live cutover or model retraining is introduced.

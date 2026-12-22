@@ -1,5 +1,10 @@
 # Admin fraud review REST API — Phase 8.4
 
+**Completed Phase 8 contract:** this API backs the [administrator UI](../frontend/docs/fraud-reviews.md).
+The [completion report](phase-8-completion.md) records all milestones and reused 8.7 evidence
+(1,522 passing tests, 26 zero-discrepancy checks). The original 8.4 test counts below are
+historical; no regression suite is rerun for finalization. Admission remains disabled.
+
 This API exposes the existing [review decision service](fraud-review-decisions.md).
 It adds no financial execution path, migration, frontend or admission activation.
 Asynchronous transfer admission remains disabled by default. Review metadata,
@@ -92,7 +97,8 @@ No database locks are taken merely to view a review.
   `paymentStatus`, `workflowStage` and nullable `executionStage`. Lists use this same summary.
 - `justification`: null while pending, original normalized final justification otherwise.
 - `payment`: the existing safe PaymentResponse contract (`id`, `type`, source/destination
-  account UUIDs, amount, currency, status, failureCode, createdAt, completedAt).
+  account UUIDs, amount, currency, status, failureCode, createdAt, completedAt and additive
+  lifecycleStatus).
 - `assessment`: original `id`, request/result event UUIDs, `generation`, `requestSchemaVersion`,
   `policyVersion`, result `modelVersion`, original `outcome`, `riskProbability`, `threshold`,
   `senderBalanceSnapshot`, `recipientBalanceSnapshot`, `receivedAt` and `deadline`.

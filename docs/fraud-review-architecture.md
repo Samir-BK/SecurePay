@@ -1,13 +1,10 @@
 # Fraud review and audit foundation — Phase 8.1 / 8.2
 
-**Current REST extension:** [Phase 8.4 API contracts](fraud-review-api.md) expose the
-existing decision service and safe investigation/audit reads; this document retains
-its original milestone scope. No frontend or admission activation is added.
-
-**Current extension:** [Phase 8.3 decision commands](fraud-review-decisions.md) now add
-current-admin decision authorization, post-commit approval posting and durable recovery.
-This document retains the V9/8.1–8.2 foundation scope; V10 extends its execution authority
-without changing V9 or original ML evidence. No REST/UI or admission activation is added.
+**Completed Phase 8 scope:** [completion and evidence](phase-8-completion.md) consolidates
+V9 foundation, [V10 decision/recovery](fraud-review-decisions.md), [REST API](fraud-review-api.md),
+[admin UI](../frontend/docs/fraud-reviews.md) and [customer lifecycle](customer-payment-lifecycle.md).
+The schema and original 8.1/8.2 verification below retain their foundation scope;
+foundation exclusions do not describe the completed platform. Admission stays disabled.
 
 This milestone adds review persistence and audit guarantees on `feature/fraud-review-audit`.
 It does not add decision execution, REST endpoints, frontend review UI, approval of a
@@ -195,19 +192,19 @@ Reproduce from `backend/` with Java 21 and Docker:
 | Migration    | [V9](../backend/src/main/resources/db/migration/V9__fraud_reviews_and_audit_logs.sql): tables, constraints, canonical audits, automatic reviews and deterministic safe backfill                                                                                                                                                                      |
 | Entities     | [FraudReview](../backend/src/main/java/com/securepay/entity/FraudReview.java), [AuditLog](../backend/src/main/java/com/securepay/entity/AuditLog.java): lazy relationships, optimistic version and immutable history mapping                                                                                                                         |
 | Enums        | [FraudReviewStatus](../backend/src/main/java/com/securepay/enums/FraudReviewStatus.java), [FraudReviewOrigin](../backend/src/main/java/com/securepay/enums/FraudReviewOrigin.java), [AuditAction](../backend/src/main/java/com/securepay/enums/AuditAction.java), [AuditActorType](../backend/src/main/java/com/securepay/enums/AuditActorType.java) |
-| Repositories | [FraudReviewRepository](../backend/src/main/java/com/securepay/repository/FraudReviewRepository.java), [AuditLogRepository](../backend/src/main/java/com/securepay/repository/AuditLogRepository.java): read/queue/history access and future review lock                                                                                             |
-| Service      | [AuditPersistenceService](../backend/src/main/java/com/securepay/service/AuditPersistenceService.java): mandatory caller-joining canonical persistence; call after state changes have reached the DB, not before a future ORM flush                                                                                                                  |
+| Repositories | [FraudReviewRepository](../backend/src/main/java/com/securepay/repository/FraudReviewRepository.java), [AuditLogRepository](../backend/src/main/java/com/securepay/repository/AuditLogRepository.java): read/queue/history access and review row lock                                                                                                |
+| Service      | [AuditPersistenceService](../backend/src/main/java/com/securepay/service/AuditPersistenceService.java): mandatory caller-joining canonical persistence; call after state changes have reached the DB, not before an ORM flush                                                                                                                        |
 | Tests        | [Foundation tests](../backend/src/test/java/com/securepay/integration/FraudReviewFoundationIntegrationTest.java), [upgrade tests](../backend/src/test/java/com/securepay/integration/FraudReviewMigrationIntegrationTest.java)                                                                                                                       |
 
 README, PLAN and AGENTS receive bounded current-milestone/design links; no unrelated
 Phase 7 finalization commits are merged into this branch by the implementation task.
 
-## Deferred scope
+## Foundation boundary and remaining scope
 
-Later milestones must bind reviewer identity exclusively to authenticated current ADMIN
-principals, enforce the complete review/business policy and implement authorized commands,
-audit-visible API/UI and explicitly reviewed financial-gate extensions. They must not
-rewrite ML outcomes, clear holds as a shortcut or post merely because a review row says
-APPROVED. Reassessment/new-generation review behavior, expired evidence handling,
-pagination/API authorization and sensitive justification presentation are not implemented
-here. Default asynchronous admission stays disabled.
+Authenticated admin decisions, execution gates, paginated API authorization and safe admin
+investigation/UI are implemented in later Phase 8 milestones. They preserve original ML
+evidence and never post merely because a review says APPROVED. See the
+[completion report](phase-8-completion.md) for current scope and 8.7 validation.
+Reassessment/new-generation review behavior, expired/HELD intervention and adoption of old
+metadata-only decisions remain outside automatic recovery. Default admission stays disabled;
+V9's historical pending backfill never invents historical authorization.
