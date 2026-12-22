@@ -2,7 +2,7 @@
 
 SecurePay is an educational, simulated financial platform. **Phases 1–8 are complete
 within their documented scope**, including ML fraud assessment and administrator fraud
-review/audit management. **Phase 9 — Security Hardening and DevOps is next.** It does not
+review/audit management. **Phase 9 — Security Hardening and DevOps is in progress (9.1–9.2).** It does not
 process real funds or connect to a real bank. Asynchronous admission stays disabled by
 default; completion is not approval for live activation. See [Phase 8 completion](docs/phase-8-completion.md).
 
@@ -127,7 +127,7 @@ The example contains placeholders, not usable signing credentials.
 | `DB_HOST`                | `localhost` in example      | Required host for a host-run backend                     |
 | `DB_PORT`                | `5434` in example           | Required host port; matches fixed Compose mapping        |
 | `JWT_SECRET`             | Replace locally             | Required Base64 signing secret, exactly 32 decoded bytes |
-| `JWT_EXPIRATION_SECONDS` | `900`                       | Token lifetime in seconds                                |
+| `JWT_EXPIRATION_SECONDS` | `300`                       | Token lifetime in seconds                                |
 | `JWT_ISSUER`             | `securepay`                 | Validated issuer                                         |
 | `JWT_AUDIENCE`           | `securepay-api`             | Validated audience                                       |
 
@@ -193,7 +193,10 @@ only from the validated JWT, with current database eligibility checks.
 | Method     | Route                                                                                                        | Access                                                          |
 | ---------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
 | POST       | `/api/auth/register`                                                                                         | Public registration                                             |
-| POST       | `/api/auth/login`                                                                                            | Public login                                                    |
+| POST       | `/api/auth/login`                                                                                            | Public login; CSRF required                                     |
+| GET        | `/api/auth/csrf`                                                                                             | Public CSRF bootstrap; no-store                                 |
+| POST       | `/api/auth/refresh`                                                                                          | Refresh cookie + CSRF; rotated session credentials              |
+| POST       | `/api/auth/logout`                                                                                           | Refresh cookie + CSRF; server revocation, 204                   |
 | GET        | `/api/users/me`                                                                                              | Authenticated user                                              |
 | POST / GET | `/api/accounts`                                                                                              | Active CUSTOMER; create/list owned accounts                     |
 | GET        | `/api/accounts/{id}`                                                                                         | Owned account                                                   |
@@ -241,7 +244,7 @@ acceptance balance snapshots, v2 request contracts and strict threshold/domain p
 synchronous behavior and earlier financial constraints are preserved. V9 adds one
 assessment-correlated review per payment and canonical append-only audits, with safe
 pending-only backfill. V10 adds audit-linked fenced execution intents and human-review
-posting gates without changing ML evidence. Applied V1–V10 must not be edited; future schema changes require forward migrations. V3 safely
+posting gates without changing ML evidence. V11 adds authentication sessions and refresh digests. Applied V1–V11 must not be edited; future schema changes require forward migrations. V3 safely
 backfills zero-balance accounts and refuses nonzero legacy balances; those require a
 separate, explicit opening-accounting migration. New account creation provisions its customer ledger atomically.
 
@@ -452,7 +455,19 @@ confirmed fixes, operational limits and remaining debt. Reproduce isolated verif
 `python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser`; never target
 development data or treat test policies as live approval.
 
-**Phase 9 is next:** security/refresh/revocation design, rate limiting, secure admin
+**Phase 9 is in progress:** session rotation/revocation is implemented in 9.2; rate limiting, secure admin
 provisioning, CI/CD and operational hardening. Manual assistive-technology/device checks,
 HA/load/restore qualification, restricted runtime roles, reassessment and durable reload/
 cross-tab uncertainty recovery remain open. No Phase 9 runtime work or activation is included.
+
+## Phase 9.2 authentication and session management
+
+PostgreSQL-backed sessions and hashed, rotating refresh credentials are implemented in V11.
+Five-minute access JWTs remain memory-only in the browser; backend requests require both
+current user eligibility and a live session. HttpOnly/Secure/Strict refresh cookies support
+restoration and server logout, protected by CSRF and exact Origin/CORS rules. No financial
+POST is automatically retried, and existing uncertain-payment recovery is preserved.
+See [session contracts, local HTTP setup, tests and limitations](docs/authentication-sessions.md).
+For loopback HTTP development set `AUTH_COOKIE_SECURE=false` explicitly in the backend
+environment; use HTTPS with Secure cookies outside loopback. Phase 9 has seven milestones;
+[PLAN.md](PLAN.md) tracks focused evidence and the remaining work. Async admission stays off.
