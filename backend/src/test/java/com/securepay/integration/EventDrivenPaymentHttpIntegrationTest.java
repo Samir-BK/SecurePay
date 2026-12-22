@@ -149,14 +149,15 @@ class EventDrivenPaymentHttpIntegrationTest {
     private UUID accept(String amount) throws Exception { return accept(aliceToken,source,destination,amount); }
     private UUID accept(String token,UUID from,UUID to,String amount) throws Exception {
         var response=transfer(token,from,to,amount,UUID.randomUUID().toString());status(response,201);safePayment(response);
-        assertThat(response.json().path("status").asString()).isEqualTo("PENDING");UUID id=id(response);
+        assertThat(response.json().path("status").asString()).isEqualTo("PENDING");
+        assertThat(response.json().path("lifecycleStatus").asString()).isEqualTo("PROCESSING");UUID id=id(response);
         assertThat(response.headers().firstValue("Idempotent-Replay")).contains("false");
         assertThat(URI.create(response.headers().firstValue("Location").orElseThrow()).getPath()).isEqualTo("/api/payments/"+id);
         assertThat(count("SELECT count(*) FROM ledger_journals WHERE payment_id=?",id)).isZero();return id;
     }
     private UUID id(Reply response) { return UUID.fromString(response.json().path("id").asString()); }
     private void safePayment(Reply response) {
-        assertThat(response.json().propertyNames()).containsExactlyInAnyOrder("id","type","sourceAccountId","destinationAccountId","amount","currency","status","failureCode","createdAt","completedAt");
+        assertThat(response.json().propertyNames()).containsExactlyInAnyOrder("id","type","sourceAccountId","destinationAccountId","amount","currency","status","failureCode","createdAt","completedAt","lifecycleStatus");
     }
     private void flushOutbox() {
         await(() -> {
@@ -219,7 +220,8 @@ class EventDrivenPaymentHttpIntegrationTest {
         UUID payment=accept("12.34");balances("100.00","0.00");
         var metadata=decide(payment,"LOW_RISK");acknowledged(metadata);
         var details=send("GET","/api/payments/"+payment,aliceToken,null,null);status(details,200);safePayment(details);
-        assertThat(details.json().path("status").asString()).isEqualTo("COMPLETED");balances("87.66","12.34");
+        assertThat(details.json().path("status").asString()).isEqualTo("COMPLETED");
+        assertThat(details.json().path("lifecycleStatus").asString()).isEqualTo("COMPLETED");balances("87.66","12.34");
         flushOutbox();var terminal=assessor.take(TestFraudAssessor.EVENTS,payment);wireMatches(terminal);
         assertThat(JSON.readTree(terminal.value()).path("sequence").asLong()).isEqualTo(2);
         var history=send("GET","/api/accounts/"+destination+"/transactions",bobToken,null,null);status(history,200);
@@ -235,6 +237,7 @@ class EventDrivenPaymentHttpIntegrationTest {
         assertThat(count("SELECT count(*) FROM message_quarantine WHERE payment_id=?",payment)).isEqualTo(1);
         var details=send("GET","/api/payments/"+payment,aliceToken,null,null);status(details,200);safePayment(details);
         assertThat(details.json().path("status").asString()).isEqualTo("PENDING");
+        assertThat(details.json().path("lifecycleStatus").asString()).isEqualTo("UNDER_REVIEW");
     }
     @Test void duplicateKafkaDeliveryProducesOneReceiptAndOneFinancialPosting() throws Exception {
         UUID payment=accept("0.01");byte[] result=assessor.result(request(payment),"LOW_RISK");

@@ -165,6 +165,9 @@ public class LedgerPostingService {
         var userIds = new java.util.ArrayList<>(ownerIds.values());
         userIds.add(actorId);
         if(operatorId!=null) userIds.add(operatorId);
+        if(type==PaymentType.TRANSFER) {
+            UUID reviewer=workflows.approvedReviewer(payment.getId());if(reviewer!=null) userIds.add(reviewer);
+        }
         userIds.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id ->
                 lockedUsers.put(id, users.findByIdForPaymentPosting(id)
                         .orElseThrow(() -> new AccessDeniedException("Payment user is unavailable"))));
@@ -222,6 +225,15 @@ public class LedgerPostingService {
         return post(context.payment().getInitiatedBy().getId(),paymentId,PaymentType.TRANSFER);
     }
 
+    /** Operator rejection joins the decision/audit/outbox transaction; never creates a journal. */
+    @Transactional(propagation=Propagation.MANDATORY)
+    public PaymentResponse rejectReviewedTransfer(UUID paymentId) {
+        var context=lockAssessedTransfer(paymentId);
+        if(context.payment().getStatus()!=PaymentStatus.PENDING || !workflows.prepareReviewRejection(paymentId))
+            throw new IllegalStateException("Review rejection is not authorized");
+        return reject(context.payment(),"FRAUD_REVIEW_REJECTED");
+    }
+
     private PaymentResponse postJournal(Payment payment, List<UUID> accountIds,
             Map<UUID, BankAccount> lockedAccounts, Map<UUID, BigDecimal> balances,
             LedgerAccount debit, LedgerAccount credit) {
@@ -267,7 +279,7 @@ public class LedgerPostingService {
         events.saveAndFlush(new OutboxEvent(payment, payment.getVersion(), type, payload));
     }
 
-    private boolean isRetryable(Throwable error) {
+    static boolean isRetryable(Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof SQLException sql && ("40P01".equals(sql.getSQLState()) || "40001".equals(sql.getSQLState()))) {
                 return true;

@@ -37,6 +37,29 @@ class TerminalEventValidatorTest {
     void acceptsExactMaximumMoneyAsString() throws Exception {
         assertDoesNotThrow(() -> validator.validate(claim(valid().getBytes(StandardCharsets.UTF_8),"securepay.payment-events.v1")));
     }
+    private byte[] rejected(String paymentType,String failureCode) {
+        var root=(tools.jackson.databind.node.ObjectNode)json.readTree(valid());
+        root.put("eventType","PaymentRejected.v1");
+        var payload=(tools.jackson.databind.node.ObjectNode)root.get("payload");
+        payload.put("type",paymentType).put("status","REJECTED").put("failureCode",failureCode);
+        if (paymentType.equals("TRANSFER")) payload.put("sourceAccountId",UUID.randomUUID().toString());
+        return json.writeValueAsBytes(root);
+    }
+    @ParameterizedTest
+    @ValueSource(strings={"OWNER_NOT_ELIGIBLE","ACCOUNT_NOT_ACTIVE","INSUFFICIENT_FUNDS","BALANCE_OVERFLOW","FRAUD_REVIEW_REJECTED"})
+    void acceptsSupportedTransferRejectionsIncludingHumanReview(String failureCode) throws Exception {
+        assertDoesNotThrow(() -> validator.validate(claim(rejected("TRANSFER",failureCode),"securepay.payment-events.v1")));
+    }
+    @Test
+    void rejectsHumanReviewCodeForFraudExemptFunding() throws Exception {
+        var value=claim(rejected("SIMULATED_FUNDING","FRAUD_REVIEW_REJECTED"),"securepay.payment-events.v1");
+        assertThrows(InvalidOutboxEventException.class,() -> validator.validate(value));
+    }
+    @Test
+    void rejectsUnknownTransferRejectionCode() throws Exception {
+        var value=claim(rejected("TRANSFER","UNSUPPORTED_REASON"),"securepay.payment-events.v1");
+        assertThrows(InvalidOutboxEventException.class,() -> validator.validate(value));
+    }
     @ParameterizedTest
     @ValueSource(strings={"REQUEST_TYPE","REQUEST_TOPIC","EXTRA_SECRET","NUMERIC_AMOUNT","FRACTIONAL_CENT",
             "OVERFLOW","ZERO","WRONG_PAYMENT","WRONG_STATUS","UNKNOWN_SCHEMA","DUPLICATE_KEY","INVALID_UTF8","OVERSIZE"})

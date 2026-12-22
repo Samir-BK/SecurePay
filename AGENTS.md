@@ -2,7 +2,16 @@
 
 ## Project purpose
 
-SecurePay is an educational, simulated payment processing platform and full-stack portfolio project. It does not process real money or connect to real banks. Prioritize correctness, security, maintainability and demonstrable engineering depth over feature count. Phases 1–6 are complete within their documented scope. Phase 6 delivers opt-in Kafka transport, atomic async acceptance/fraud gates, validated result consumption/inbox, bounded deferred recovery, protected observability and audited redrive, verified through disposable end-to-end tests. Asynchronous admission remains disabled and no approved live scorer deployment, policy/verdict seed or live cutover is supplied. Phase 7 offline training, internal trusted-model inference and v2 event-contract foundations are implemented; opt-in Python Kafka transport is implemented in 7.9.2, and 7.9.3 adds bounded durable risk persistence/recovery; review release and later deployment/hardening remain separate scope. See [Phase 6 completion](docs/phase-6-completion.md).
+SecurePay is an educational, simulated payment processing platform and full-stack portfolio
+project. It does not process real money or connect to real banks. Prioritize correctness,
+security, maintainability and demonstrable engineering depth. Phases 1–8 are complete within
+their documented scope; Phase 9 — Security Hardening and DevOps is next, not started.
+The implemented pipeline includes trusted-model Python inference/Kafka/durable risk storage,
+fraud-gated backend execution and authenticated admin review/audit API/UI with safe customer
+lifecycle projection. Asynchronous admission remains disabled by default. No live cutover,
+production policy/approval seed or production-qualified deployment is supplied. See
+[Phase 8 completion](docs/phase-8-completion.md), [verified 8.7 evidence](docs/phase-8-integration-review.md)
+and [PLAN.md](PLAN.md) for scope, historical validation and remaining debt.
 
 ## Repository and architecture
 
@@ -23,7 +32,7 @@ SecurePay is an educational, simulated payment processing platform and full-stac
 - Acceptance commits a durable PENDING intent independently using REQUIRES_NEW. Default synchronous mode creates no request event; async mode atomically creates the workflow, assessment snapshot and PaymentRequested.v2 outbox event with immutable pre-execution balances. Posting/rejection occurs in a separate transaction. Completed posting atomically updates balances, journal/entries, payment status and its outbox event; durable rejection changes status and records an event without a financial journal.
 - Preserve deterministic posting locks: payment, then shared user rows in PostgreSQL UUID order, then account rows in UUID order. Transfer acceptance also orders shared account locks before foreign-key checks. Keep bounded deadlock/serialization retries, optimistic versions, ownership checks and database constraints.
 - Preserve actor/payment-type-scoped idempotency, canonical request fingerprints and original keys/payloads on retries. Conflicting reuse must not post money. Never silently retry an uncertain payment with a new key. Account creation has no backend idempotency contract; do not assume exactly-once creation after a lost response.
-- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
+- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8/V9/V10. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
 
 - V8 captures both account balances under ordered shared locks in the acceptance transaction. New v2 requests/results retain existing topic names with explicit schema versions; missing v1 snapshots never default to zero or authorize new posting. LOW_RISK requires an eligible TRANSFER snapshot (`amount <= sender_balance`) and a score strictly below the matched policy threshold; equality requires review. See [current contracts](docs/payment-fraud-event-contracts.md).
 
@@ -37,15 +46,15 @@ SecurePay is an educational, simulated payment processing platform and full-stac
 - Reuse shared UI, validation, accessibility and exact-money utilities. Do not invent unsupported API endpoints, platform statistics, counterparty/admin account lookup or automatic financial retries. Handle a payment's status, not HTTP 201 alone: a newly accepted business rejection also returns 201.
 - Keep secrets out of Git. Use environment variables and safe placeholders. Do not access or modify development data during automated tests.
 
-## Implemented event pipeline and future assessor boundary
+## Implemented event and fraud-review pipeline
 
-- Outbox persistence emits PaymentCompleted.v1/PaymentRejected.v1 and, in explicitly enabled async admission, PaymentRequested.v2; historical v1 bytes and IDs remain unchanged. OutboxEvent has an event UUID, payment/aggregate version, immutable event content, published_at and attempts; the repository can read unpublished rows. Boot-managed Spring Kafka dependencies and opt-in topic/client configuration exist; an opt-in request/terminal publisher uses immutable V4 transport bytes, independent per-payment sequences, fenced renewable leases, safe retries and a sanitized diagnostic outbox. An opt-in fraud-result consumer uses a stable logical inbox identity, exact-byte hashes, immutable assessment decision bindings and a MANDATORY joining posting core. An internal Python model-loading foundation and opt-in Kafka assessor transport exist, but no deployment/live cutover is enabled or qualified. Async admission defaults off and requires a separately approved database cutover and real catalog policy; no policy/verdict is seeded. Ordinary financial tests explicitly disable Kafka provisioning and the publisher; Kafka integration tests own a disposable broker. Ordinary financial tests also force the consumer flag off. Dedicated consumer fixtures keep admission false and seed only disposable test policies/results. Ordinary financial tests keep async admission off. The dedicated 6.7 HTTP/Kafka harness exercises one-way cutover only in a verified disposable database and uses test-source-only synthetic decisions. The Phase 7 `ai-service/docker/verify-payment-lifecycle.py --browser` harness additionally verifies actual trusted-model decisions and frontend outcomes using an isolated Spring process/database, containerized risk service and test-owned Kafka; its test-only policy/cutover is not a live approval or runtime seed. See [controlled activation evidence](docs/phase-7-integration-review.md). No test fixture is an application bean or production approval path.
+- Outbox persistence emits PaymentCompleted.v1/PaymentRejected.v1 and, in explicitly enabled async admission, PaymentRequested.v2; historical v1 bytes and IDs remain unchanged. OutboxEvent has an event UUID, payment/aggregate version, immutable event content, published_at and attempts; the repository can read unpublished rows. Boot-managed Spring Kafka dependencies and opt-in topic/client configuration exist; an opt-in request/terminal publisher uses immutable V4 transport bytes, independent per-payment sequences, fenced renewable leases, safe retries and a sanitized diagnostic outbox. An opt-in fraud-result consumer uses a stable logical inbox identity, exact-byte hashes, immutable assessment decision bindings and a MANDATORY joining posting core. An internal Python model-loading foundation and opt-in Kafka assessor transport exist, but no production deployment/live cutover is enabled or qualified. Async admission defaults off and requires a separately approved database cutover and real catalog policy; no policy/verdict is seeded. Ordinary financial tests explicitly disable Kafka provisioning and the publisher; Kafka integration tests own a disposable broker. Ordinary financial tests also force the consumer flag off. Dedicated consumer fixtures keep admission false and seed only disposable test policies/results. Ordinary financial tests keep async admission off. The dedicated 6.7 HTTP/Kafka harness exercises one-way cutover only in a verified disposable database and uses test-source-only synthetic decisions. The Phase 7 `ai-service/docker/verify-payment-lifecycle.py --browser` harness additionally verifies actual trusted-model decisions and frontend outcomes using an isolated Spring process/database, containerized risk service and test-owned Kafka; its test-only policy/cutover is not a live approval or runtime seed. See [controlled activation evidence](docs/phase-7-integration-review.md). No test fixture is an application bean or production approval path.
 - For the implemented backend pipeline, PostgreSQL transactional outbox is the source of durable publication intent. Design Kafka publication/consumption for at-least-once delivery with duplicate delivery, retries and idempotent consumers; the relay provides at-least-once terminal/request transport, not exactly-once transport. The result consumer commits the database effect/inbox (or durable quarantine/job) before Kafka acknowledgement; it never skips an untracked failure.
 - Use stable event IDs, versioned contracts and minimal payloads. Do not put credentials or unnecessary PII in events. V4 uniqueness is (payment_id,event_sequence) plus one terminal event per payment; aggregate_version remains the payment snapshot. V5 adds immutable same-payment assessment links and one request per assessment. Routing is type-checked: requests to payment-requests, terminal events to payment-events. Historical bytes/IDs remain unchanged.
-- Implemented async backend flow (disabled admission; real Python assessor remains Phase 7): accept PENDING and persist a request event atomically; publish to Kafka; Python assesses fraud; backend consumes the result; low-risk transfers may post after fresh eligibility/funds checks; high-risk transfers await authorized review. Request acceptance/persistence is implemented behind the cutover controls. Fraud-result consumption and bounded deferred-result recovery are implemented behind their own disabled flag; review release, reassessment generation advancement and a production-qualified scorer deployment remain future work. Public payment states stay unchanged.
+- Implemented opt-in async flow (admission disabled by default): accept PENDING and persist a request event atomically; publish to Kafka; Python assesses fraud; backend consumes the result; low-risk transfers may post after fresh eligibility/funds checks; high-risk transfers create canonical pending reviews and await authorized admin decisions. Request acceptance/persistence is implemented behind the cutover controls. Fraud-result consumption and bounded deferred-result recovery are implemented behind their own disabled flag; review release now uses authenticated canonical audit-linked V10 execution authority; reassessment generation advancement and a production-qualified scorer deployment remain future work. Customer DTOs add safe lifecycleStatus without changing financial status. Public payment states stay unchanged.
 - Preserve consumer invariants: same logical event ID plus exact bytes deduplicates; changed bytes or a second bound decision quarantines without changing the first. Unknown/mismatched input cannot hold a healthy unrelated workflow. REVIEW_REQUIRED is never promoted by a low score. Recovery cannot clear existing holds, reset retry budgets or acknowledge without a committed outcome. No committed PROCESSING receipt is allowed.
 - Python must never write balances or ledger entries. AI failure must not silently approve payments. No fund holds initially; recheck funds at posting.
-- Preserve synchronous default behavior until an explicitly approved cutover changes it. The DB mode is one-way; a node flag cannot bypass a workflow or restore synchronous posting after cutover. All transfer posting/recovery helpers consult the DB gate, including legacy PENDING work; funding is exempt from fraud gating. A gated replay only returns status and must never synchronously post. Do not accidentally enable both synchronous and asynchronous posting paths. Phase 6 foundation/tests do not authorize a production fake fraud approval or a Phase 7/8 implementation.
+- Preserve synchronous default behavior until an explicitly approved cutover changes it. The DB mode is one-way; a node flag cannot bypass a workflow or restore synchronous posting after cutover. All transfer posting/recovery helpers consult the DB gate, including legacy PENDING work; funding is exempt from fraud gating. A gated replay only returns status and must never synchronously post. Do not accidentally enable both synchronous and asynchronous posting paths. Passing Phase 6–8 tests does not authorize fake fraud approval, runtime policy seeding or live activation.
 
 - Python transport must preserve deterministic assessment/event identity and result bytes on replay. Keep auto commit/store disabled; process one request at a time and commit only its explicit next offset after confirmed result delivery. Invalid/expired/unsupported/model-mismatched or failed records stop the worker unready without skipping. Do not reset offsets or invent ERROR/LOW_RISK fallbacks to bypass failure. 7.9.3 risk-owned storage now persists first results/outbox before publication, reuses exact bytes across replay/model changes, and records monotonic retry budgets and fenced leases. A canonical DLQ may acknowledge only its confirmed disposition, then the worker halts unready; no later record is processed. Management-only audited grants cannot reset counters, replace verdicts, extend deadlines or clear backend fraud holds. Deployment/HA qualification remains later scope; see [risk recovery](docs/risk-failure-recovery.md). See [Python transport](docs/python-kafka-integration.md).
 
@@ -55,7 +64,66 @@ SecurePay is an educational, simulated payment processing platform and full-stac
 2. Implement only the requested milestone on the designated branch. Preserve unrelated user changes. Do not switch branches or overwrite work without authorization. Earlier frontend milestones used feature/frontend; do not assume a branch for future phases without the user's direction.
 3. Test, review, fix confirmed issues and verify in the same task. Use disposable databases, isolated ports, private build/cache directories and generated test credentials; clean up only resources created by the task. Do not restart or stop existing development processes.
 4. For documentation-only Phase 6 finalization, reference the verified 6.7 **510-test** result rather than rerunning suites when the user requests it; distinguish prior evidence from fresh documentation checks. Run relevant backend/frontend/integration/browser checks; run full suites for cross-cutting changes and phase completion. Do not weaken tests or suppress warnings to obtain a pass. Use `python3 frontend/scripts/auth-integration.py` from the root (or its frontend-relative form) for real-HTTP checks and `npm run test:fullstack` from frontend for HTTP plus browser checks; internal test:integration/test:e2e commands require runner fixtures.
+   For documentation-only Phase 8 finalization, reuse the verified 8.7 **1,522 tests and 26
+   zero-discrepancy reconciliation checks** when instructed not to rerun suites. Label those
+   results as prior evidence and distinguish fresh static documentation checks.
 5. Update relevant documentation and PLAN.md with verified progress, not anticipated success. Distinguish an installed directory scaffold, a proposed design and an implemented/tested capability. Keep historical validation results labeled with their source/date and do not claim a fresh full-suite run when only inspecting reports.
 6. Report changed files, design decisions, test commands/results, confirmed fixes, limitations and any skipped checks. Distinguish observed results, source-based inferences and remaining manual verification.
 
 Leave changes uncommitted and unstaged unless explicitly instructed otherwise. Do not stage, commit, push, create a PR or merge as part of implementation milestones by default. Perform separately requested Git operations only within the user's explicit authorization.
+
+## Phase 8 review/audit foundation
+
+V9 adds assessment-correlated `fraud_reviews` and append-only canonical `audit_logs`.
+Accepted REVIEW_REQUIRED processing creates pending review/audit metadata atomically;
+backfill records migration-time pending discovery without inventing historical decisions.
+Final review metadata is immutable and independent of payment status. The audit service
+joins the caller transaction, never an independent commit or fabricated user context.
+The original 8.1/8.2 foundation did not include decisions/API/UI; these are now implemented
+in 8.3–8.6. Decisions must derive the reviewer from authentication, preserve lock ordering and
+all financial/fraud gates, and never rewrite the original ML outcome or treat APPROVED
+metadata alone as permission to post. See [review architecture](docs/fraud-review-architecture.md).
+
+## Phase 8.3 decision execution
+
+FraudReviewService derives the operator from authentication and revalidates current
+ACTIVE/ADMIN eligibility under globally ordered locks. Approval/audit/execution intent
+commits before posting; rejection/audit/terminal payment/outbox commits atomically with
+no journal. V10 keeps ML REVIEW_REQUIRED evidence and the original RECORDED inbox immutable;
+human authorization is a separate canonical-audit-linked execution intent, never a fake
+LOW_RISK verdict. Metadata-only historical approvals are not automatically actionable.
+Recovery uses the existing bounded worker and shared posting engine, preserves final
+decisions/budgets/leases, and cannot bypass pending/rejected/held reviews, current
+eligibility, original deadlines, policy or financial checks. The existing decision REST
+API and frontend delegate to this authority; neither changes default admission. See
+[Phase 8 completion](docs/phase-8-completion.md) and
+[decision architecture](docs/fraud-review-decisions.md).
+
+## Phase 8.4 review API
+
+The five ADMIN-only endpoints under `/api/admin/fraud-reviews` and `/api/admin/audit-logs`
+delegate decisions to the existing service. Reads enforce current ACTIVE/ADMIN eligibility,
+explicit safe DTOs, no-store responses, typed filters and bounded deterministic pagination.
+Review APPROVED and execution DONE must never be treated as payment COMPLETED. Original
+ML evidence and financial gates remain unchanged. The implemented frontend is role-guarded
+but is not the security boundary; no default admission activation is added. See [API contracts](docs/fraud-review-api.md).
+
+## Completed Phase 8 UI, privacy and validation
+
+Preserve protected admin review queue/investigation/audit routes and mandatory justification.
+Approval is not payment completion; execution DONE can mean durable rejection. Original
+admin decision retries retain the exact action/reviewer/justification tuple and are isolated
+by actor/session. Never turn uncertain outcomes into automatic POST retries or replacement
+payments. Customer lifecycle is ownership-scoped PROCESSING/UNDER_REVIEW/COMPLETED/UNSUCCESSFUL;
+never expose model probabilities, thresholds, internal assessments, reviewer details,
+justifications or audit records to customers. Preserve bounded GET refresh (12 attempts,
+five-second gaps), explicit manual fallback and financial-cache invalidation after confirmed
+completion. Viewing history must not clear original recovery warnings.
+
+Milestone 8.7 verified real model decisions, actual backend SIGKILL/lease fencing, bounded
+retry exhaustion, immutable audit and 26 independent SQL reconciliation checks. Its 1,522
+passing tests include backend/frontend/Python/ML/HTTP and 57 synchronous + 45 asynchronous
+browser project cases. These are recorded evidence, not tests to claim rerun during docs-only
+work. Keep runtime code, configuration, migrations and trusted model/notebooks untouched
+for documentation finalization. Manual screen-reader/device and production HA/load/restore
+qualification remain incomplete. Phase 9 scope requires a separate implementation request.

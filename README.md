@@ -1,14 +1,17 @@
 # SecurePay
 
-SecurePay is an educational, simulated financial platform. **Phase 4 backend payment
-processing, the Phase 5 customer/administrator frontend and Phase 6 event-driven backend
-pipeline are complete within their documented scope.** It does not process real funds or connect to a real bank.
+SecurePay is an educational, simulated financial platform. **Phases 1–8 are complete
+within their documented scope**, including ML fraud assessment and administrator fraud
+review/audit management. **Phase 9 — Security Hardening and DevOps is next.** It does not
+process real funds or connect to a real bank. Asynchronous admission stays disabled by
+default; completion is not approval for live activation. See [Phase 8 completion](docs/phase-8-completion.md).
 
 ## Implemented backend
 
 Java 21, Spring Boot, Spring Security/JWT, Spring Data JPA, Flyway, and PostgreSQL
 provide registration/login, CUSTOMER/ADMIN authorization, user profiles, EUR accounts,
-simulated administrator funding, customer transfers, and payment/transaction history.
+simulated administrator funding, customer transfers, payment/transaction history,
+fraud review decisions and canonical audit history.
 The project retains its package-by-layer architecture: controllers, DTOs, mappers,
 services, repositories, entities, and enums.
 
@@ -16,21 +19,22 @@ services, repositories, entities, and enums.
 
 The React/TypeScript frontend provides registration/login, customer dashboards, account
 creation/details, transfers, payment lifecycle history, completed transaction history,
-and administrator access checks, simulated funding and payment inspection. Displayed
-financial data comes from the actual backend; platform statistics and account lookup
+and administrator access checks, simulated funding, payment inspection, fraud investigation,
+approval/rejection and correlated audit history. Displayed financial data comes from the actual backend; platform statistics and account lookup
 features unsupported by that backend are not fabricated.
 
 ```mermaid
 flowchart LR
     Browser[React + TypeScript + Material UI] -->|HTTP /api| Proxy[Vite proxy in development]
     Proxy --> API[Spring Boot + JWT + services + JPA]
-    API --> DB[PostgreSQL 17: Flyway + ledger + outbox/inbox]
+    API --> DB[PostgreSQL 17: ledger + reviews/audits + outbox/inbox]
     DB --> Relay[Opt-in fenced outbox relay]
     Relay -->|request / terminal / diagnostic| Kafka[Kafka: requests / results / terminal facts]
     Kafka -->|fraud results only| Consumer[Opt-in validated result consumer]
     Consumer --> DB
-    Kafka -. requests .-> Risk[Phase 7 assessor: future]
-    Risk -. results .-> Kafka
+    Kafka -->|requests, opt-in| Risk[Python trusted model + separate risk PostgreSQL]
+    Risk -->|durable assessments| Kafka
+    API -->|audited review execution, same ledger engine| DB
 ```
 
 TanStack Query manages owner-scoped reads; Axios attaches an in-memory JWT. Zod validates
@@ -39,15 +43,17 @@ guards guide navigation; backend authentication, eligibility and ownership check
 the security boundary. Phase 6 implements typed request/terminal publication, validated
 fraud-result consumption, transactional inbox/deduplication, durable recovery, metrics and
 audited redrive. Default transfers and funding remain synchronous; asynchronous admission
-is disabled and no real scorer is installed. See the [Phase 6 completion report](docs/phase-6-completion.md)
-for implemented guarantees and the separate Phase 7/live-cutover boundary.
+is disabled. The trusted-model Python assessor and separate durable risk database are implemented
+and tested in isolated infrastructure. High-risk review uses audited human execution authority,
+not a rewritten model verdict. See [Phase 8 completion](docs/phase-8-completion.md) for
+implemented guarantees, validation and the separate live-cutover boundary.
 
 ```text
 backend/             Java package-by-layer implementation, migrations, tests and API docs
 frontend/src/        React package-by-layer implementation and unit/component tests
 frontend/e2e/        Playwright UI, accessibility, zoom and session tests
 frontend/scripts/    Disposable full-stack runner and bundle measurement
-frontend/docs/       Phase 5 completion and detailed review reports
+frontend/docs/       Frontend completion, admin review UI and accessibility/testing guides
 compose.yaml         Local PostgreSQL/Kafka plus opt-in fraud runtime and separate risk PostgreSQL
 .env.example         Backend/Compose environment template, without working secrets
 ```
@@ -198,6 +204,11 @@ only from the validated JWT, with current database eligibility checks.
 | POST       | `/api/admin/payments/funding`                                                                                | Active ADMIN; simulated funding                                 |
 | GET        | `/api/admin/payments/{id}`                                                                                   | Active ADMIN; payment inspection                                |
 | GET        | `/api/admin/status`                                                                                          | ADMIN access check                                              |
+| GET        | `/api/admin/fraud-reviews`                                                                                   | Active ADMIN; filtered, paginated queue                         |
+| GET        | `/api/admin/fraud-reviews/{id}`                                                                              | Active ADMIN; investigation                                     |
+| POST       | `/api/admin/fraud-reviews/{id}/approve`                                                                      | Active ADMIN; justification-only decision                       |
+| POST       | `/api/admin/fraud-reviews/{id}/reject`                                                                       | Active ADMIN; justification-only decision                       |
+| GET        | `/api/admin/audit-logs`                                                                                      | Active ADMIN; filtered, append-only audit history               |
 | GET        | `/actuator/health`                                                                                           | Public health status only                                       |
 | GET        | `/actuator/health/**`, `/actuator/info`, `/actuator/metrics`, `/actuator/metrics/**`, `/actuator/prometheus` | Current active ADMIN; all other management paths/methods denied |
 
@@ -206,6 +217,11 @@ string characters. Keys are scoped by actor and payment type. Matching requests 
 the original payment; changed financial data returns 409. New resources return 201,
 replays 200, with Location and Idempotent-Replay headers. A new REJECTED payment also
 returns 201: clients must inspect status/failureCode to determine the financial result.
+
+Review decisions use intrinsic `(review, action, reviewer, normalized justification)`
+idempotency, not a financial Idempotency-Key. Approval is not financial completion.
+See [the review/audit API](docs/fraud-review-api.md) for 200/replay, 409 conflicts,
+validation, no-store DTOs and separate execution state.
 
 See [the payment API contract](backend/docs/payment-api.md) for request bodies,
 validation, authorization, error responses, recovery, and response fields. History
@@ -222,8 +238,10 @@ quarantine metadata. V5 adds fraud-policy/workflow/assessment persistence, expli
 cutover control and fraud gates. V6 adds inbox, immutable decision bindings and bounded
 retry tasks; V7 adds immutable repair audit and protected replay metadata. V8 adds immutable
 acceptance balance snapshots, v2 request contracts and strict threshold/domain posting gates. Default
-synchronous behavior and earlier financial constraints are preserved. Applied V1–V7
-must not be edited; future schema changes require forward migrations. V3 safely
+synchronous behavior and earlier financial constraints are preserved. V9 adds one
+assessment-correlated review per payment and canonical append-only audits, with safe
+pending-only backfill. V10 adds audit-linked fenced execution intents and human-review
+posting gates without changing ML evidence. Applied V1–V10 must not be edited; future schema changes require forward migrations. V3 safely
 backfills zero-balance accounts and refuses nonzero legacy balances; those require a
 separate, explicit opening-accounting migration. New account creation provisions its customer ledger atomically.
 
@@ -264,6 +282,15 @@ fresh checks. The existing bounded retry worker can recover durably deferred pos
 Other PENDING intents, holds and review are not automatically approved or reset.
 
 ## Verification
+
+**Current Phase 8 evidence (2026-12-22, Milestone 8.7): 1,522 passing tests** — 676 backend,
+385 frontend, 328 fraud-service, 26 offline ML, 5 HTTP, 57 synchronous browser and 45
+asynchronous review browser checks. **26 reconciliation checks passed with zero discrepancies**;
+80 transfers matched 80 durable assessments and both outboxes drained. These are reused
+verified results, not suites rerun for documentation finalization. See the
+[completion report](docs/phase-8-completion.md#verified-validation-evidence--reused-not-rerun)
+and [detailed integration evidence](docs/phase-8-integration-review.md).
+Earlier Phase 4–7 results below retain their original dated scope.
 
 Requirements: Java 21 and a running Docker-compatible engine. PostgreSQL 17
 and Kafka 4.4.0 Testcontainers plus the Maven wrapper provide isolated test infrastructure.
@@ -362,6 +389,10 @@ for final counts, performance/accessibility evidence, branch review and limitati
 
 ## Documentation and technical debt
 
+- [Phase 8 completion, validation and Phase 9 handoff](docs/phase-8-completion.md)
+- [Review architecture and migrations](docs/fraud-review-architecture.md)
+- [Review decisions and recovery](docs/fraud-review-decisions.md)
+- [Review and audit API](docs/fraud-review-api.md)
 - [Phase 6 completion and Phase 7 boundary](docs/phase-6-completion.md)
 - [Event-driven financial integrity review](backend/docs/event-driven-financial-integrity-review.md)
 - [Fraud-result consumer, inbox and recovery](docs/fraud-result-consumer.md)
@@ -376,8 +407,9 @@ for final counts, performance/accessibility evidence, branch review and limitati
 - [Financial integrity and HTTP review](backend/docs/financial-integrity-review.md)
 
 Default synchronous PENDING recovery uses the original eligible actor. Async DEFERRED
-posting has a bounded background worker; generic PENDING recovery, reassessment and
-review release are not implemented.
+posting and approved-review execution have bounded background recovery. Generic PENDING
+recovery, reassessment, automatic HELD release and adoption of old metadata-only decisions
+remain unimplemented; approved metadata alone never grants posting authority.
 REQUIRES_NEW commits independently of caller transactions and needs careful lock/pool
 composition. Application-specific lock timeouts, rate limits and quotas remain absent.
 Database deployment still needs restricted runtime roles separate from schema owners.
@@ -387,37 +419,40 @@ compatibility because no format version is stored. Filter-level security errors 
 Spring Security's format. Fee/split journals, reservations, reversals, account-status
 modification APIs and public admin provisioning are not implemented.
 
-## Phase 7 progress and future work
+## Phase 7 — implemented assessor and activation boundary
 
-Phase 6 is complete within its documented disabled-admission scope. Phase 7 now includes
-[offline PaySim training](ml/README.md), the [internal trusted-model inference foundation](ai-service/README.md)
-and [v2 event contracts with acceptance balance snapshots](docs/payment-fraud-event-contracts.md).
-Forward-only V8 preserves V1–V7 and historical event bytes; unsupported model inputs and
-threshold-equality low-risk decisions cannot authorize new posting. [Milestone 7.9.2](docs/python-kafka-integration.md) adds an opt-in Python Kafka assessor
-with confirmed delivery before explicit request-offset commits. Its default is off;
-[Milestone 7.9.3](docs/risk-failure-recovery.md) adds separate risk PostgreSQL, immutable
-assessment storage, retries, safe dead letters and audited intervention. Deployment
-qualification, reassessment/review release and live asynchronous cutover remain future work. Phase 8 adds authorized review; Phases 9–10
-cover hardening and deployment. Operator tooling, secure replicated Kafka and production
-alerting remain future work.
+The [offline training pipeline](ml/README.md), [trusted-model inference service](ai-service/README.md),
+[v2 snapshot contracts](docs/payment-fraud-event-contracts.md), [Python Kafka transport](docs/python-kafka-integration.md),
+[durable risk recovery](docs/risk-failure-recovery.md) and opt-in fraud containers are implemented.
+MLflow remains offline, the model is mounted read-only and Python never writes financial data.
+See [container operations](docs/fraud-container-operations.md) and the historical
+[Phase 7 integration review](docs/phase-7-integration-review.md). No live cutover or
+production deployment is authorized; the Phase 7 review-release deferral was completed in Phase 8.
 
-In-memory sessions/recovery payloads, manual assistive-technology checks and production
-security remain documented technical debt. SecurePay does not provide external settlement
-or production financial-service certification.
+## Phase 8 — complete: fraud review and audit management
 
-### Optional fraud containers
+V9 automatic reviews/audits and V10 durable execution authority connect the real scorer to
+current-admin decisions and the existing shared ledger engine. Approval/audit/intent commit
+before posting; rejection commits atomically with its audit, terminal payment and outbox,
+without a journal. Original ML verdicts/inbox evidence and financial constraints are preserved.
+Thirty-second lease fencing, five bounded claims and controlled holds prevent duplicate or
+unauthorized recovery. Funding remains synchronous and fraud-exempt.
 
-Phase 7 supplies an opt-in `fraud` Compose profile with a non-root fraud service,
-separate persistent risk PostgreSQL and a one-shot risk migration job. It reuses Kafka
-and existing topic provisioning without enabling asynchronous payment admission.
-See [container operations](docs/fraud-container-operations.md) for setup, external
-secret files, read-only trusted model mounts and isolated verification.
+The admin UI provides `/admin/fraud-reviews`, `/admin/fraud-reviews/:id` and `/admin/audit-logs`
+with real investigation data, validated filters, mandatory justification, exact retries and
+actor-isolated uncertainty recovery. Customer results/history/details show safe processing,
+review, completed or unsuccessful lifecycle states with bounded GET refresh and balance/
+transaction invalidation only after confirmed completion. No private ML/admin evidence is
+exposed to customers. See [admin UI](frontend/docs/fraud-reviews.md),
+[customer lifecycle](docs/customer-payment-lifecycle.md) and [REST contracts](docs/fraud-review-api.md).
 
-### Phase 7 real-scorer integration verification
+All Phase 8 milestones are complete; the [completion report](docs/phase-8-completion.md)
+consolidates migrations, transaction boundaries, 1,522 tests, 26 zero-discrepancy checks,
+confirmed fixes, operational limits and remaining debt. Reproduce isolated verification with
+`python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser`; never target
+development data or treat test policies as live approval.
 
-The [controlled integration review](docs/phase-7-integration-review.md) records real
-Spring/PostgreSQL/Kafka/containerized-model and asynchronous browser testing. The
-disposable harness verifies genuine low-risk posting, high-risk review holds, duplicates,
-concurrent spending, failures/recovery and zero financial reconciliation mismatches.
-It alone enables admission for its private test database; default admission stays off.
-No live cutover or Phase 8 review release is authorized.
+**Phase 9 is next:** security/refresh/revocation design, rate limiting, secure admin
+provisioning, CI/CD and operational hardening. Manual assistive-technology/device checks,
+HA/load/restore qualification, restricted runtime roles, reassessment and durable reload/
+cross-tab uncertainty recovery remain open. No Phase 9 runtime work or activation is included.

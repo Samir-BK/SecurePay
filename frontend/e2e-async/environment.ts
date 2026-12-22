@@ -5,6 +5,9 @@ const schema = z.object({
   worker: z.string().regex(/^[a-f0-9]{64}$/),
   adminEmail: z.string().email(),
   adminPassword: z.string().min(12),
+  secondAdminEmail: z.string().email().optional(),
+  secondAdminPassword: z.string().min(12).optional(),
+  queuePaymentIds: z.array(z.string().uuid()).optional(),
 })
 const parsed = schema.safeParse(
   JSON.parse(process.env['SECUREPAY_ASYNC_E2E_FIXTURE'] ?? '{}') as unknown,

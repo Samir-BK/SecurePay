@@ -273,7 +273,7 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
             actualEntries.addAll(JsonPath.read(history, "$.content[*].id"));
             List<Map<String,Object>> paymentRows = JsonPath.read(result, "$.content");
             for (var row : paymentRows) assertThat(row.keySet()).containsOnly("id", "type", "sourceAccountId", "destinationAccountId",
-                    "amount", "currency", "status", "failureCode", "createdAt", "completedAt");
+                    "amount", "currency", "status", "failureCode", "createdAt", "completedAt", "lifecycleStatus");
             List<Map<String,Object>> transactionRows = JsonPath.read(history, "$.content");
             for (var row : transactionRows) assertThat(row.keySet()).containsOnly("id", "paymentId", "accountId", "type", "side", "amount", "currency", "createdAt");
         }
@@ -353,7 +353,7 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         Map<String,Object> fields = JsonPath.read(adminBody, "$");
         assertThat(fields.keySet()).containsOnly("id", "type", "sourceAccountId", "destinationAccountId", "amount", "currency",
-                "status", "failureCode", "createdAt", "completedAt");
+                "status", "failureCode", "createdAt", "completedAt", "lifecycleStatus");
     }
 
     @ParameterizedTest

@@ -115,7 +115,8 @@ Tests use disposable small fitted models, not retraining or modifying the verifi
 
 ## Limitations
 
-The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. Milestone 7.9.1 adds [versioned event schemas](../docs/payment-fraud-event-contracts.md) and shared Java/Python contract tests. Opt-in Kafka transport is implemented; durable risk-only assessment persistence, bounded retries, safe DLQ and audited recovery are implemented in 7.9.3. A public inference API, runtime MLflow dependency, live cutover and high-risk review release remain absent. The Python foundation does not execute payments or enable asynchronous admission; the backend contract and fraud-gate extensions are documented separately. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
+The model is trained on synthetic PaySim data and is not validated for real banking. Model scores are not guaranteed real-world fraud probabilities. Milestone 7.9.1 adds [versioned event schemas](../docs/payment-fraud-event-contracts.md) and shared Java/Python contract tests. Opt-in Kafka transport is implemented; durable risk-only assessment persistence, bounded retries, safe DLQ and audited recovery are implemented in 7.9.3. A public inference API, runtime MLflow dependency and live cutover remain absent. High-risk
+review release is implemented only in the backend through [Phase 8 audited human authority](../docs/phase-8-completion.md); Python never executes or approves financial posting. The Python foundation does not execute payments or enable asynchronous admission; the backend contract and fraud-gate extensions are documented separately. Future integration must preserve assessment identity, fail-closed processing, transaction boundaries and the backend fraud gate; it must not treat a health check as an assessment. Load/performance testing and deployment security remain future work.
 
 Milestone 7.9.1 contract tests read the shared JSON fixtures in
 `../backend/src/test/resources/contracts/`; run from a repository checkout. Use
@@ -177,3 +178,21 @@ backend fraud gate plus real frontend pending/completed/rejected behavior. It ne
 uses development data or enables shared admission. See [verified results and controlled
 activation safeguards](../docs/phase-7-integration-review.md) for prerequisites, test
 counts, financial reconciliation and pause-only rollback.
+
+## Phase 8.7 review lifecycle integration
+
+The existing isolated real-model harness accepts `--phase8` to verify the backend's
+human-review lifecycle without introducing Python payment-writing or decision endpoints:
+
+```sh
+# From the repository root; add --backend-jar for a verified current-source build.
+python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser
+```
+
+Real REVIEW_REQUIRED results remain immutable when an authenticated administrator
+approves or rejects the correlated review. The harness compares persisted risk result
+bytes with financial assessment hashes, checks durable review execution/recovery and
+reconciles balances, journals, audits and outbox records. All policies, fault injection
+and asynchronous cutover belong only to task-owned disposable resources. The trusted
+model is unchanged and asynchronous admission remains disabled by default. See the
+[Phase 8 integration review](../docs/phase-8-integration-review.md) for evidence and limits.

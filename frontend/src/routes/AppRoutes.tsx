@@ -3,6 +3,15 @@ import { Navigate, useRoutes } from 'react-router-dom'
 import { RequireAuth } from '@/routes/RequireAuth'
 import type { RouteObject } from 'react-router-dom'
 
+const FraudReviewsPage = lazy(() =>
+  import('@/pages/FraudReviewsPage').then((m) => ({ default: m.FraudReviewsPage })),
+)
+const FraudReviewDetailsPage = lazy(() =>
+  import('@/pages/FraudReviewDetailsPage').then((m) => ({ default: m.FraudReviewDetailsPage })),
+)
+const AuditLogsPage = lazy(() =>
+  import('@/pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })),
+)
 const AdminDashboardPage = lazy(() =>
   import('@/pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
 )
@@ -67,6 +76,9 @@ const routes: RouteObject[] = [
           { index: true, element: <Navigate to="/admin/dashboard" replace /> },
           { path: 'dashboard', element: <AdminDashboardPage /> },
           { path: 'funding', element: <FundingPage /> },
+          { path: 'fraud-reviews', element: <FraudReviewsPage /> },
+          { path: 'fraud-reviews/:id', element: <FraudReviewDetailsPage /> },
+          { path: 'audit-logs', element: <AuditLogsPage /> },
           { path: 'payments/:id', element: <AdminPaymentDetailsPage /> },
           { path: '*', element: <NotFoundPage home="/admin/dashboard" /> },
         ],

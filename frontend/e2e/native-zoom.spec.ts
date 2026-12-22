@@ -68,7 +68,9 @@ test('native Chromium tab zoom at 200 and 400 percent for authenticated workspac
         `/payments/${paymentId}`,
       ]) {
         await go(page, path)
-        await expect(page.getByRole('status')).toHaveCount(0)
+        await expect(
+          page.locator('[role="status"]:not([aria-label="Payment progress"])'),
+        ).toHaveCount(0)
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
@@ -83,7 +85,9 @@ test('native Chromium tab zoom at 200 and 400 percent for authenticated workspac
       await zoom(factor)
       for (const path of ['/admin/dashboard', '/admin/funding', `/admin/payments/${paymentId}`]) {
         await go(page, path)
-        await expect(page.getByRole('status')).toHaveCount(0)
+        await expect(
+          page.locator('[role="status"]:not([aria-label="Payment progress"])'),
+        ).toHaveCount(0)
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,

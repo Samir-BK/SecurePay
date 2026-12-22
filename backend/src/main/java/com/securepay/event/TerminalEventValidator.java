@@ -122,8 +122,9 @@ public final class TerminalEventValidator {
             } else require(paymentType.equals("SIMULATED_FUNDING"));
             if (!completed) {
                 names.add("failureCode");
+                String failureCode=string(payload,"failureCode");
                 require(Set.of("OWNER_NOT_ELIGIBLE","ACCOUNT_NOT_ACTIVE","INSUFFICIENT_FUNDS","BALANCE_OVERFLOW")
-                        .contains(string(payload,"failureCode")));
+                        .contains(failureCode) || (paymentType.equals("TRANSFER") && failureCode.equals("FRAUD_REVIEW_REJECTED")));
             }
             fields(payload,names);
             require(uuid(payload,"paymentId").equals(event.paymentId()));

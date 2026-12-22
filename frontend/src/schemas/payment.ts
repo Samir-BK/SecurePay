@@ -14,6 +14,12 @@ export const paymentAmountSchema = z
       return z.NEVER
     }
   })
+export const paymentLifecycleSchema = z.enum([
+  'PROCESSING',
+  'UNDER_REVIEW',
+  'COMPLETED',
+  'UNSUCCESSFUL',
+])
 export const paymentSchema = z
   .object({
     id: accountIdSchema,
@@ -23,6 +29,7 @@ export const paymentSchema = z
     amount: paymentAmountSchema,
     currency: z.literal('EUR'),
     status: z.enum(['PENDING', 'COMPLETED', 'REJECTED']),
+    lifecycleStatus: paymentLifecycleSchema.optional(),
     failureCode: z.string().nullable(),
     createdAt: z.iso.datetime({ offset: true }),
     completedAt: z.iso.datetime({ offset: true }).nullable(),
@@ -43,4 +50,24 @@ export const paymentSchema = z
         : p.sourceAccountId === null,
     'Invalid payment account relationship',
   )
+  .refine(
+    (p) =>
+      p.lifecycleStatus === undefined ||
+      (p.status === 'PENDING'
+        ? ['PROCESSING', 'UNDER_REVIEW'].includes(p.lifecycleStatus)
+        : p.status === 'COMPLETED'
+          ? p.lifecycleStatus === 'COMPLETED'
+          : p.lifecycleStatus === 'UNSUCCESSFUL'),
+    'Inconsistent public lifecycle status',
+  )
 export type Payment = z.infer<typeof paymentSchema>
+export function paymentLifecycle(payment: Payment) {
+  return (
+    payment.lifecycleStatus ??
+    (payment.status === 'COMPLETED'
+      ? 'COMPLETED'
+      : payment.status === 'REJECTED'
+        ? 'UNSUCCESSFUL'
+        : 'PROCESSING')
+  )
+}

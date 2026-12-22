@@ -1,10 +1,17 @@
-# SecurePay frontend — Phase 5
+# SecurePay frontend — completed through Phase 8
 
 A React/TypeScript banking workspace backed by the actual SecurePay Spring Boot API.
 Customer accounts, balances, transfers and histories are real API/ledger data. Administrator
 funding creates **simulated money only**; SecurePay does not connect to a real bank.
 
-[Root setup and backend architecture](../README.md) · [Phase 5 completion report](docs/phase-5-completion.md)
+[Root setup and backend architecture](../README.md) · [Phase 8 completion](../docs/phase-8-completion.md) · [Historical Phase 5 completion](docs/phase-5-completion.md)
+
+Phase 8 adds the protected admin review queue/investigation/audit workspace and safe customer
+payment lifecycle. Original ML evidence, human approval and financial completion are distinct.
+Latest verified 8.7 evidence is **385 frontend tests**, 57 synchronous and 45 asynchronous
+browser project cases within **1,522 total tests**, plus **26 zero-discrepancy reconciliation
+checks**. Finalization reuses those results; no suites were rerun. Admission stays disabled
+by default. Phase 9 security/DevOps is next; see [limitations and debt](../docs/phase-8-completion.md#activation-boundary-and-remaining-debt).
 
 ## Setup
 
@@ -92,26 +99,30 @@ login and then remain mounted through logout for original-actor recovery.
 
 ## Routes and API integration
 
-| Frontend route        | Main backend interaction / behavior                                                                      |
-| --------------------- | -------------------------------------------------------------------------------------------------------- |
-| `/auth/register`      | Public `POST /api/auth/register`; CUSTOMER registration                                                  |
-| `/auth/login`         | Public `POST /api/auth/login`, then authenticated `GET /api/users/me`                                    |
-| `/dashboard`          | `GET /api/accounts`; identity from AuthContext, exact total across all statuses, count and account cards |
-| `/accounts`           | `GET /api/accounts`; creation dialog uses bodyless `POST /api/accounts`                                  |
-| `/accounts/:id`       | Owned `GET /api/accounts/{id}` plus `GET /api/accounts/{id}/transactions`                                |
-| `/transfers`          | Details → review/confirmation → result, `POST /api/payments/transfers` and recovery GET                  |
-| `/payments`           | Paginated ownership-scoped `GET /api/payments`                                                           |
-| `/payments/:id`       | Owned `GET /api/payments/{id}`                                                                           |
-| `/admin/dashboard`    | Real `GET /api/admin/status` access check and administrator identity                                     |
-| `/admin/funding`      | Simulated EUR funding using `POST /api/admin/payments/funding`                                           |
-| `/admin/payments/:id` | `GET /api/admin/payments/{id}`; inspect a known payment UUID                                             |
+| Frontend route             | Main backend interaction / behavior                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `/auth/register`           | Public `POST /api/auth/register`; CUSTOMER registration                                                  |
+| `/auth/login`              | Public `POST /api/auth/login`, then authenticated `GET /api/users/me`                                    |
+| `/dashboard`               | `GET /api/accounts`; identity from AuthContext, exact total across all statuses, count and account cards |
+| `/accounts`                | `GET /api/accounts`; creation dialog uses bodyless `POST /api/accounts`                                  |
+| `/accounts/:id`            | Owned `GET /api/accounts/{id}` plus `GET /api/accounts/{id}/transactions`                                |
+| `/transfers`               | Details → review/confirmation → result, `POST /api/payments/transfers` and recovery GET                  |
+| `/payments`                | Paginated ownership-scoped `GET /api/payments`                                                           |
+| `/payments/:id`            | Owned `GET /api/payments/{id}`                                                                           |
+| `/admin/dashboard`         | Real `GET /api/admin/status` access check and administrator identity                                     |
+| `/admin/funding`           | Simulated EUR funding using `POST /api/admin/payments/funding`                                           |
+| `/admin/payments/:id`      | `GET /api/admin/payments/{id}`; inspect a known payment UUID                                             |
+| `/admin/fraud-reviews`     | ADMIN queue; validated filters and pagination from GET review API                                        |
+| `/admin/fraud-reviews/:id` | ADMIN investigation, original assessment, approval/rejection and safe original decision retries          |
+| `/admin/audit-logs`        | ADMIN canonical audit history, supported filters and pagination                                          |
 
 `/` redirects to `/dashboard`, `/admin` to `/admin/dashboard`, `/auth` to `/auth/login`.
 `/login` and `/register` redirect to canonical auth paths. Unknown routes show a contextual
 not-found page. Guards send guests to sign-in and roles to their own workspace; validated
 internal return paths preserve intended destinations without an open redirect.
 
-Payment history includes PENDING/COMPLETED/REJECTED lifecycle records. Account transaction
+Payment history includes financial PENDING/COMPLETED/REJECTED records and safe
+PROCESSING/UNDER_REVIEW/COMPLETED/UNSUCCESSFUL lifecycle presentation. Account transaction
 history shows completed ledger postings only, with incoming credit/outgoing debit signs;
 amounts are not running balances. Server pagination uses page/size, defaults to 20,
 offers 10/20/50/100 rows, caps size at 100 and bounds offsets to backend integer limits.
@@ -301,10 +312,11 @@ suite counts, accounting reconciliation, bundle measurements and review findings
 Historical evidence: [5.8 accessibility/performance](docs/milestone-5.8-review.md) and
 [5.9 full-stack/browser review](docs/milestone-5.9-review.md).
 
-The educational Phase 5 scope is implemented. Refresh tokens, cross-tab logout/recovery,
-server revocation, background recovery, live balances, account-status modification,
-customer/account search, fees/reversals/reservations, Kafka publishing and fraud detection
-are not implemented. Deployment/TLS, rate limits/quotas, restricted database runtime roles,
+The educational Phase 5 scope is complete; its counts above are historical. Subsequent
+Phases 6–8 implement Kafka/fraud assessment, bounded backend recovery, admin review/audit
+and customer lifecycle. Refresh tokens, cross-tab/reload durable intent recovery, token-specific
+server revocation, live push balances, account-status modification, customer/account search
+and fees/reversals/reservations remain unimplemented. Deployment/TLS, rate limits/quotas, restricted database runtime roles,
 load testing, production Web Vitals and manual assistive-technology verification remain
 separate work. Do not treat simulated funding, passing tests or accessibility automation
 as production financial-service certification.
@@ -313,9 +325,53 @@ as production financial-service certification.
 
 The Phase 7 [isolated lifecycle runner](../docs/phase-7-integration-review.md) additionally
 executes `playwright.async.config.ts` against actual Spring, Kafka and the containerized
-verified scorer. Its 15 cases cover pending responses, same-key retry, double-submit
+verified scorer. Its historical Phase 7 15-case matrix covers pending responses, same-key retry, double-submit
 protection, real completion, review-PENDING and durable posting rejection across desktop
 and emulated touch browsers, with axe/overflow checks. `e2e-async/` is separate from the
 normal synchronous browser suite; its private fixture cannot target arbitrary services.
 Run it only through `python3 ai-service/docker/verify-payment-lifecycle.py --browser`
 from the repository root. No frontend business behavior or API contract was changed.
+
+## Administrator fraud reviews — Phase 8.5
+
+Protected review queue, investigation and audit routes now consume the existing admin API.
+Review approval, execution progress and financial completion are displayed independently.
+Mandatory-justification dialogs preserve original decision retries and actor-scoped uncertain
+outcomes; no automatic decision POST retries or new backend gates are introduced.
+See [UI architecture, routes, recovery and testing](docs/fraud-reviews.md) and the
+[backend API contract](../docs/fraud-review-api.md). Asynchronous admission stays disabled
+by default.
+
+## Customer payment status — Phase 8.6
+
+Transfer results, payment history and payment details distinguish processing, under review,
+completed and unsuccessful payments using a safe server-derived lifecycle field. Original
+financial status stays authoritative. Customer details/results include a progress indicator
+and bounded GET refresh (up to 12 automatic attempts, five-second gaps, then manual checks).
+Confirmed completion invalidates owner-scoped account and transaction reads; history views
+do not clear uncertain-transfer recovery warnings or replace original keys/payloads.
+See [API mapping, privacy, refresh limits and testing](../docs/customer-payment-lifecycle.md).
+No financial posting rule or default asynchronous-admission flag changes.
+
+## Phase 8.7 full-stack fraud review verification
+
+From the repository root, run:
+
+```sh
+python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser
+```
+
+This extends the disposable real-model runner with administrator review queues,
+investigations, approval/rejection, conflicts, audit history, customer lifecycle refresh
+and actor-isolated uncertain-outcome recovery. It also checks real process-crash recovery,
+lease fencing, retry exhaustion and financial reconciliation before cleanup. The browser
+matrix uses Chromium/Firefox/WebKit desktop and emulated touch phone/tablet, with keyboard,
+axe contrast/accessibility and overflow checks. The ordinary `npm run test:fullstack`
+synchronous HTTP/browser suite remains separate. These internal browser commands require
+the runner's guarded fixtures; never point them at development data.
+
+See the [Phase 8 completion report](../docs/phase-8-completion.md) and
+[integrity review](../docs/phase-8-integration-review.md) for recorded 8.7 counts, reproduction,
+reconciliation evidence and manual accessibility limitations. Documentation finalization
+does not rerun those suites.
+Default asynchronous admission remains disabled.

@@ -1,6 +1,215 @@
 # SecurePay — Development Plan
 
-## Current checkpoint
+## Current status — Phase 8 complete; Phase 9 next
+
+**Phase 8 — Fraud Review and Audit Management is complete (8.1–8.8).** See the
+[completion report](docs/phase-8-completion.md) for the architecture, V9–V10, admin
+service/API/UI, customer lifecycle, financial guarantees and technical debt. The milestone
+table there records every completed deliverable. Phase 9 — Security Hardening and DevOps
+is next and has not started; Phase 10 deployment remains later scope.
+
+**Final evidence: 1,522 passing tests and 26 successful reconciliation checks with zero
+discrepancies**, reused from the verified 2026-12-22 Milestone 8.7 result below. Counts are
+676 backend + 385 frontend + 328 fraud-service + 26 offline ML + 5 HTTP + 57 synchronous
+browser + 45 asynchronous browser tests. No regression suite was rerun for this
+8.8 documentation-only finalization. Fresh checks validate documentation, local links,
+formatting, sensitive information and non-documentation preservation.
+
+Asynchronous admission remains disabled by default; no live cutover/policy seed, automatic
+fraud approval or production qualification is supplied. Python never writes financial data;
+review APPROVED and execution DONE never imply payment COMPLETED. V1–V10, runtime code,
+configuration, notebooks and model artifacts remain unchanged by finalization.
+
+Sections recording earlier milestones/checkpoints preserve their dated historical scope;
+old milestone exclusions are not current feature gaps. The roadmap and debt below describe
+the present scope. Documentation changes remain uncommitted and unstaged.
+
+## Completed milestone — Phase 8.7
+
+The [security and financial integrity review](docs/phase-8-integration-review.md) extends
+our existing isolated real-model HTTP/Kafka/Python harness and browser matrix through the
+complete fraud review lifecycle. Genuine high-risk results exercise admin approval/rejection,
+identical/conflicting/concurrent decisions, fresh funds checks, actual backend SIGKILL and
+natural lease-expiry fencing, unchanged bounded retry exhaustion and fail-closed HELD work.
+Original ML evidence, final audits, execution intents, balances, journals and both outboxes
+are reconciled without using development data or retraining the trusted model.
+
+**Verified 2026-12-22 UTC:** complete backend **676 tests** (49 classes, zero failures/errors/
+skips), frontend **385 tests** (27 files), fraud service **328 tests** (including disposable
+Kafka/PostgreSQL), offline ML **26 tests**, real HTTP **5 tests**, synchronous browser **57
+tests** and expanded real-model asynchronous browser **45 tests** passed. The real-model
+run passed **26 SQL financial/review reconciliation checks with zero mismatches**, plus
+cross-database assessment-byte equality. The independent synchronous browser database also
+had zero reconciliation mismatches. Lint, strict typecheck, formatting and production build
+passed; initial JavaScript remains 494.76 kB (156.69 kB gzip).
+
+Test infrastructure fixes distinguish persistent progress announcements from loading,
+match actual transaction links and await completed page navigation. The synchronous runner
+isolates inherited event-pipeline flags and private Maven caches. The frontend correction
+aligns payment-link accessible names with their visible labels, backed by two new unit
+cases and browser axe checks. A confirmed backend validator omission also blocked
+publication of the existing transfer
+review-rejection code; its narrow allowlist correction adds seven contract regressions.
+No dependency, migration, Docker default or financial rule change was needed. V1–V10,
+notebooks, model/metadata and existing MLflow data remain unchanged; asynchronous admission
+stays disabled by default. Phase 9 is not started. Changes remain uncommitted and unstaged.
+
+Automated axe/contrast, keyboard/focus, three desktop engines, emulated touch/reflow and
+authenticated native zoom provide browser evidence; manual screen-reader/physical-device,
+HA and production deployment qualification remain open. See the review for commands,
+exact financial totals, failed-attempt corrections and the limits of these guarantees.
+
+## Completed milestone — Phase 8.6
+
+The [customer payment lifecycle](docs/customer-payment-lifecycle.md) adds safe server-derived
+PROCESSING/UNDER_REVIEW/COMPLETED/UNSUCCESSFUL presentation alongside unchanged financial
+status. Ownership is checked before batched pending-review projection; no model/admin
+evidence is returned. Transfer response projection preserves post-commit recovery metadata.
+Frontend results/history/details retain exact-money parsing, original intent semantics and
+session isolation while adding accessible progress, up to 12 automatic GET refreshes with
+five-second gaps, manual fallback and owner-scoped completion invalidation. History views
+never clear uncertainty markers or retry financial POSTs.
+
+Runtime financial services, review execution, V1–V10, Docker/configuration defaults and
+asynchronous admission remain unchanged.
+
+**Verified 2026-12-21 UTC:** 102 targeted backend tests passed; the complete Java 21
+backend suite passed **669 tests in 49 classes**, zero failures/errors/skips (19 new cases).
+The real PostgreSQL/Kafka/HTTP regressions retain exact response-field allowlists with only
+the safe lifecycle addition, and verify processing/review/completion transitions alongside
+existing financial integrity. New persistence/API tests cover ownership, privacy, approved
+but pending/held work, insufficient funds, replay, batch projection and recovery metadata
+when a response read fails after posting commits.
+
+The complete frontend suite passed **383 tests in 27 files** (22 new cases) on Node 24.21.0.
+Lint with zero warnings, strict type checking, full formatting and production build passed.
+Tests cover legacy/new DTOs, contradictory metadata, exact money, bounded GET budgets,
+terminal/error/unmount cancellation, ownership/session isolation, completion invalidation,
+review progress and unchanged original-intent warnings/retries. A reproduced late refresh
+failure could pause a new same-actor session; an active-session fence and regression test
+fix that issue. Existing compiler/JVM-agent and JSDOM canvas warnings remain unsuppressed.
+
+Source/resource preservation, documentation links/formatting and sensitive-data checks
+passed. No new Playwright/full-stack customer-browser or Python run is claimed; backend
+HTTP/Kafka tests and frontend JSDOM tests are distinct evidence. Timer-driven checks are
+bounded, not a global rate limit or completion deadline; manual reconciliation/recovery
+still applies to uncertain, held and expired work. Changes remain uncommitted/unstaged.
+
+## Completed milestone — Phase 8.5
+
+The [admin review frontend](frontend/docs/fraud-reviews.md) adds protected lazy-loaded
+queue, investigation and audit routes with real API reads, supported validated filters,
+server pagination and responsive shared UI. Original ML evidence, exact monetary values,
+review decisions, execution state and payment lifecycle remain separate. Confirmation
+dialogs require a Java-compatible normalized justification and retain the original
+review/action/reason for actor-scoped explicit retries after uncertain outcomes.
+Synchronous submission locks, session-bound cache invalidation, private query keys and
+boolean-only reload markers prevent unsafe replacement or cross-user recovery exposure.
+
+Backend business logic, migrations, Docker and default-disabled asynchronous admission
+are unchanged by 8.5.
+
+**Verified 2026-12-21 UTC, Node 24.21.0:** all **361 frontend tests in 25 files** passed,
+including **49 new review cases** across API/schema, provider/session and page suites.
+Lint (zero warnings), strict TypeScript, complete frontend formatting and production build
+passed. Review pages remain lazy-loaded; the initial build entry is 494.41 kB (156.53 kB gzip).
+Automated mobile axe checks (excluding visual contrast), keyboard validation focus, idle
+dialog cancellation and post-decision outcome focus passed. JSDOM's existing canvas
+limitation warning is retained. Confirmed fixes cover select clearing, exact fractional
+filter ranges, malformed-date refinement exceptions and focus loss after a decision dialog
+closes; each has regression coverage. Session switching, original-payload explicit retries,
+concurrent submission locks, safe error/justification rendering and cache invalidation
+are covered without automatic POST retries.
+
+No new live-HTTP/full-stack/browser, screen-reader, visual-contrast, backend or Python
+verification is claimed for this frontend-only milestone; the prior 8.4 backend result
+remains separately labelled below. Reload retains only boolean markers, not retry payloads;
+held/expired workflows and unsupported historical decisions require existing controlled
+intervention. Documentation links, scope and sensitive-data checks passed. All changes
+remain uncommitted and unstaged.
+
+## Completed milestone — Phase 8.4
+
+The [administrator review API](docs/fraud-review-api.md) adds five ADMIN-only endpoints:
+review queue/details, approve, reject and canonical audit history. It delegates decisions
+to Phase 8.3 without new financial paths or migrations. Reads use current database-backed
+eligibility, bounded pages, validated typed AND filters and deterministic timestamp/UUID
+sorting. Explicit no-store DTOs expose original assessment/model/score/threshold/snapshots,
+review decisions and separate payment/workflow/execution state without internal hashes,
+leases, database roles or raw event data. Identical decisions return 200/replay metadata;
+conflicts return 409, missing reviews 404 and invalid input 400 under existing conventions.
+
+Default asynchronous admission stays disabled; no frontend, redrive, reassessment or
+legacy-intent adoption is added. Existing uncommitted Phase 8.3 work is preserved.
+**Verified 2026-12-21 UTC:** the targeted REST/decision/payment run passed **119 tests**
+(49 new REST cases, 36 review-decision and 34 existing payment API cases). The complete
+Java 21 backend `clean test` passed **650 tests in 47 classes**, zero failures/errors/skips.
+Tests use disposable PostgreSQL 17 and, where required by existing regressions, Kafka.
+New coverage includes real JWT security, stale/deleted/suspended administrators, typed
+filters/date boundaries, pagination, exact maximum-size money in JSON, safe field exposure,
+strict text justification, duplicate/concurrent/conflicting decisions, pending/held
+execution and insufficient funds after approval. Jackson numeric-to-string coercion was
+reproduced and prevented locally in the decision request DTO; whitespace normalization
+matches the service. Existing 401/403 security conventions were preserved.
+
+V1–V10, resource/configuration defaults and existing financial/recovery source are unchanged
+by 8.4. Documentation formatting/local links and changed-file secret/path checks passed.
+Existing dependency deprecation/JVM agent warnings remain unsuppressed. No frontend,
+Python or new live-browser verification was run for this backend API-only milestone.
+Offset pagination can shift across requests; held/expired work, old metadata-only decisions
+and activation retain the existing operational limits. Changes remain uncommitted/unstaged.
+
+## Completed milestone — Phase 8.3
+
+`FraudReviewService` now owns authenticated current-admin approval/rejection commands.
+Review identity/status/reviewer/normalized-justification retries are idempotent and final;
+conflicting reuse is rejected. Approval plus canonical audit/execution intent commits
+before the existing posting engine is triggered. Rejection atomically commits its review,
+audit, payment/workflow rejection and existing terminal outbox without a journal.
+
+Forward-only V10 is necessary to separate human authority from immutable ML evidence.
+It adds durable fenced execution intents and extends posting gates without changing the
+LOW_RISK predicate or original assessment/inbox. The existing bounded retry worker hosts
+recovery; all paths retain fresh ownership, eligibility, funds and precision checks.
+No legacy decision/policy/verdict is promoted or seeded. V1–V9 and default-disabled
+admission are preserved. No REST or frontend features are included.
+
+**Final verification:** 54 targeted tests and the complete Java 21 backend suite of
+**601 tests in 46 classes** passed, zero failures/errors/skips (40 additions over the
+561-test foundation). Coverage includes current-role replay denial, concurrent decisions,
+exact retries/conflicts, after-commit interruption, rejection/audit/outbox rollback,
+insufficient funds/overflow, fresh ownership/eligibility/policy, expiry, SQL bypass guards,
+stale-lease fencing, exhaustion and V9-to-V10 history preservation. A stale disposition
+could otherwise hold reclaimed work; live-token/lease/row-count fencing fixes it.
+Existing JVM agent warnings remain. Frontend/Python/browser suites were not rerun;
+their code and public JSON/event contracts are unchanged. V1–V9 and model/notebook hashes
+were verified unchanged; all test resources are disposable.
+See [transaction boundaries, locks, recovery and limits](docs/fraud-review-decisions.md).
+Changes remain uncommitted and unstaged.
+
+## Completed foundation — Phase 8.1 / 8.2
+
+Work is on `feature/fraud-review-audit`. The [review/audit architecture](docs/fraud-review-architecture.md)
+adds forward-only V9, one assessment-correlated review per payment, independent
+PENDING/APPROVED/REJECTED metadata and append-only canonical audits. Automatic creation
+joins accepted REVIEW_REQUIRED processing; migration backfills only evidence-backed
+pending metadata, never historical decisions. Entities/enums, narrow repositories and a
+MANDATORY transaction-joining audit persistence service preserve package-by-layer design.
+
+No approval/rejection business commands, financial release, REST or frontend review
+functionality is implemented. V1–V8, ML evidence, payment idempotency, ledger guards,
+funding and default-disabled asynchronous admission are preserved. **Fresh verification (2026-12-21): 29 targeted tests and the full backend suite of
+561 tests in 44 classes passed, zero failures/errors/skips.** The late-binding ordering
+regression was reproduced and fixed with commit-time automatic creation. Legacy/v2
+backfill, unsafe-history refusal, rollback, concurrent duplicate/final metadata writes
+and append-only guards passed. Existing JVM agent warnings were retained; frontend,
+Python and browser checks were not repeated because those layers/contracts are unchanged.
+Applied V1–V8 checksums, model/notebook files and default flags are preserved. Changes
+remain uncommitted and unstaged.
+The baseline below predates the separately finalized Phase 7 documentation; it is retained
+as historical evidence rather than merged/rewritten by this narrowly scoped milestone.
+
+## Historical baseline checkpoint
 
 As of **2026-12-18**, Phases 1–6 are implemented within their agreed educational scope. `main` at **410eceb** includes the frontend implementation (PR #1) and finalization documentation (PR #2); the verified documentation baseline was committed as **410eceb**. **Phase 6 (6.1–6.8) is complete** on `feature/event-driven-payments`: Kafka transport, guarded async acceptance, validated result consumption/deduplication, bounded recovery, audited redrive, observability and end-to-end integrity evidence. See [completion report](docs/phase-6-completion.md). Default synchronous behavior remains unchanged; asynchronous admission stays disabled. Phase 7 real scorer/risk-service work and live cutover remain separate later approvals. Inspect branch and working tree before later work.
 
@@ -8,7 +217,7 @@ The baseline below was checked against current source, dependency manifests/lock
 
 The current `feature/ml-fraud-detection` work adds the reusable offline training pipeline
 (see [ML execution guide](ml/README.md)) and the [internal inference foundation](ai-service/README.md).
-Phase 7 is in progress, not complete. The inference foundation loads an explicitly pinned,
+At this historical checkpoint Phase 7 was in progress. The inference foundation loads an explicitly pinned,
 trusted calibrated Random Forest once at startup and exposes health/readiness only.
 Opt-in Python Kafka integration is now implemented in 7.9.2 (below), with no public
 prediction API; Python transport defaults off and asynchronous admission remains disabled. Prior inference-foundation validation (before 7.9.1): **99 pytest tests passed without warnings**;
@@ -19,7 +228,7 @@ regression suites were not rerun for this isolated Python addition.
 
 ## Milestone 7.9.1 — Kafka event contracts and backend balance snapshots
 
-Implemented on `feature/ml-fraud-detection`; Phase 7 remains in progress. See the
+Historical checkpoint on `feature/ml-fraud-detection`; Phase 7 was still in progress at that milestone. See the
 [final JSON contracts and migration guide](docs/payment-fraud-event-contracts.md).
 
 - Forward-only V8 adds immutable sender/recipient acceptance balance snapshots and a
@@ -60,7 +269,7 @@ changes remain uncommitted and unstaged; no commit/push/merge is part of this mi
 
 ## Milestone 7.9.2 — Python Kafka consumer and producer integration
 
-Implemented on `feature/ml-fraud-detection`; Phase 7 remains in progress. See
+Historical checkpoint on `feature/ml-fraud-detection`; Phase 7 was still in progress at that milestone. See
 [operating/setup details](docs/python-kafka-integration.md).
 
 - Added `app/kafka/consumer.py`, `producer.py`, `processor.py`, bounded configuration and
@@ -109,7 +318,7 @@ but interrupted/late work cannot commit. Changes remain uncommitted and unstaged
 
 ## Milestone 7.9.3 — Kafka failure recovery and durable idempotency
 
-Implemented on `feature/ml-fraud-detection`; Phase 7 remains in progress. See
+Historical checkpoint on `feature/ml-fraud-detection`; Phase 7 was still in progress at that milestone. See
 [risk recovery, schema, setup and operating controls](docs/risk-failure-recovery.md).
 
 - Added a mandatory, separate risk PostgreSQL database for enabled Python transport,
@@ -253,7 +462,7 @@ manual-review release was introduced and no confirmed application defect require
   hashes are preserved. Controlled activation and **pause-only rollback** instructions
   document retained gates/keys/offsets and explicitly exclude live cutover authorization.
 
-Phase 7 remains in progress within its separately approved scope. High-risk release,
+At this historical Phase 7 checkpoint, high-risk release,
 production model/security approval, AMD64/HA/TLS/multi-node/DR/load qualification and
 manual screen-reader/physical-device checks remain future work. See the [full evidence
 and operating procedure](docs/phase-7-integration-review.md). Changes remain uncommitted
@@ -261,28 +470,28 @@ and unstaged.
 
 ## Roadmap
 
-| Phase | Scope                                  | Status                                                                                                                      |
-| ----- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 1     | Project foundation and environment     | Complete                                                                                                                    |
-| 2     | Authentication and authorization       | Complete                                                                                                                    |
-| 3     | Bank accounts and balances             | Complete                                                                                                                    |
-| 4     | Payment engine and double-entry ledger | Complete                                                                                                                    |
-| 5     | Frontend development                   | Complete within documented scope; manual accessibility and production-hardening gaps remain                                 |
-| 6     | Kafka and event-driven architecture    | Complete within disabled-admission scope; no real scorer/live cutover                                                       |
-| 7     | AI/ML fraud detection                  | In progress: offline training, inference, opt-in Kafka, durable risk recovery and fraud containers; live cutover unapproved |
-| 8     | Fraud review and audit management      | Planned                                                                                                                     |
-| 9     | Security hardening and DevOps          | Planned                                                                                                                     |
-| 10    | Deployment and project finalization    | Planned                                                                                                                     |
+| Phase | Scope                                  | Status                                                                      |
+| ----- | -------------------------------------- | --------------------------------------------------------------------------- |
+| 1     | Project foundation and environment     | Complete                                                                    |
+| 2     | Authentication and authorization       | Complete                                                                    |
+| 3     | Bank accounts and balances             | Complete                                                                    |
+| 4     | Payment engine and double-entry ledger | Complete                                                                    |
+| 5     | Frontend development                   | Complete within documented educational scope                                |
+| 6     | Kafka and event-driven backend         | Complete; opt-in transport and guarded admission                            |
+| 7     | ML fraud detection                     | Complete within documented model/inference/transport scope; no live cutover |
+| 8     | Fraud review and audit management      | Complete: milestones 8.1–8.8; see completion report                         |
+| 9     | Security hardening and DevOps          | **Next; not started**                                                       |
+| 10    | Deployment and project finalization    | Planned; feasibility and approvals remain required                          |
 
-Six of ten phases complete (phase count, not effort estimate). Phase 6 completion does
-not authorize asynchronous admission, a fake scorer or deployment. Phase 7 work remains bounded by separately approved milestones.
+Eight of ten phases are complete (phase count, not effort estimate). Completion does not
+authorize live activation, policy seeding, fake approvals or production deployment.
 
 ## Verified architecture and dependencies
 
-- Implemented code lives in backend/, frontend/ and ml/; the current ai-service/ addition provides internal Python inference with FastAPI health/readiness, independently pinned artifact verification and fail-closed prediction. Offline training uses MLflow; runtime inference does not. infrastructure/, root tests/ and .github/workflows/ remain empty scaffolding without implemented deployment or CI workflows. Empty scaffolds may be absent from a fresh clone. Root docs/ contains event-driven architecture and operating guides. The backend event/ layer contains delivery snapshots, strict request/terminal/result validation and Kafka adapters; it is not connected to the Python scorer.
+- Implemented code lives in backend/, frontend/ and ml/; ai-service/ provides internal Python inference with FastAPI health/readiness, independently pinned artifact verification and fail-closed prediction. Offline training uses MLflow; runtime inference does not. infrastructure/, root tests/ and .github/workflows/ remain empty scaffolding without implemented deployment or CI workflows. Empty scaffolds may be absent from a fresh clone. Root docs/ contains event-driven architecture and operating guides. The backend event/ layer contains delivery snapshots, strict request/terminal/result validation and Kafka adapters; it connects to the opt-in Python scorer in disposable verified environments; live activation remains disabled.
 - Backend: Java 21 target, Spring Boot 4.2.0, Maven wrapper distribution 3.10.3, Spring Security/JWT, Spring Data JPA, Flyway and PostgreSQL 17. Compose supplies PostgreSQL and a pinned Kafka 4.4.0 KRaft broker. Spring Boot manages Spring Kafka 4.2.0/Kafka clients 4.4.0; Testcontainers is 2.0.5. See [Kafka setup](docs/kafka-local-setup.md). Existing packages are controller, service, repository, entity, dto/request, dto/response, mapper, security, config, exception and enums, plus the event transport layer. Continue package-by-layer and manual DTO mappers.
 - Resolved frontend baseline: React 19.3.1, TypeScript 6.0.3, Vite 8.4.4, MUI/Icons 9.6.0, React Router 7.18.7, Axios 1.22.0, TanStack Query 5.108.7, React Hook Form 7.93.0, Zod 4.6.7 and lossless-json 4.3.4. Preferred Node is 24.21.0. Test tools include Vitest 5.1.2, React Testing Library 16.3.3, Playwright 1.66.0 and axe 4.14.1. Manifests/lockfile remain authoritative when versions change.
-- Flyway V1 creates users, V2 creates bank_accounts, and V3 creates payments, ledger_accounts, ledger_journals, ledger_entries and outbox_events, with zero-balance ledger backfill. V4 adds stream sequencing, frozen terminal envelopes/bytes/hashes, fenced relay state and a sanitized diagnostic outbox. V5 adds fraud policies, workflows, assessments, typed request links and a guarded one-way DB cutover control. It does not activate async mode or seed any default approval. V6 adds a transactional inbox, immutable first-result bindings, durable retry tasks and Kafka-origin sanitized diagnostics. V7 adds immutable redrive audit and fenced replay metadata without changing event content or first-ack history. Applied migrations are immutable; future changes use forward migrations.
+- Flyway V1 creates users, V2 creates bank_accounts, and V3 creates payments, ledger_accounts, ledger_journals, ledger_entries and outbox_events, with zero-balance ledger backfill. V4 adds stream sequencing, frozen terminal envelopes/bytes/hashes, fenced relay state and a sanitized diagnostic outbox. V5 adds fraud policies, workflows, assessments, typed request links and a guarded one-way DB cutover control. It does not activate async mode or seed any default approval. V6 adds a transactional inbox, immutable first-result bindings, durable retry tasks and Kafka-origin sanitized diagnostics. V7 adds immutable redrive audit and fenced replay metadata without changing event content or first-ack history. V8 adds immutable balance snapshots and v2 threshold/domain gates. V9 adds canonical fraud reviews/audits with safe pending-only backfill. V10 adds audit-linked durable execution intents and human authority gates without rewriting ML evidence. Applied V1–V10 are immutable; future changes use forward migrations.
 
 ## Completed baseline
 
@@ -294,11 +503,34 @@ not authorize asynchronous admission, a fake scorer or deployment. Phase 7 work 
 
 ### Current transaction and outbox behavior
 
-Default synchronous acceptance commits a durable PENDING intent independently of posting, without a request event. Explicit async acceptance commits payment/workflow/assessment/request event together and returns PENDING without posting; matching replay returns current status only. Synchronous posting takes payment, ordered shared-user and ordered account locks; transfer acceptance also orders shared account locks before FK checks. Completion atomically updates balances, a matching balanced two-entry journal, payment status and PaymentCompleted.v1. Durable rejection records REJECTED and PaymentRejected.v1 without financial postings. Infrastructure rollback leaves a recoverable intent; authenticated retries preserve the original key/payload and posting retries are bounded.
+Default synchronous acceptance commits a durable PENDING intent independently of posting,
+without a request event. Explicit async acceptance commits payment/workflow/assessment/v2
+request outbox atomically. Low-risk consumption joins inbox and posting; high risk creates a
+pending review and canonical audit atomically, retaining original REVIEW_REQUIRED evidence.
+Human approval commits review/audit/execution intent before shared-engine posting; rejection
+commits decision/audit/payment/workflow/terminal outbox without a journal. Approved execution
+rechecks current eligibility, ownership, policy/deadline, account status, funds and overflow.
+Completed posting atomically updates balances, one balanced journal/two entries, payment,
+workflow, execution and terminal outbox. Claim leases/counters/dispositions are fenced and
+bounded; HELD/expired/metadata-only work cannot bypass the database gate through replay.
 
-Outbox rows retain stable event UUIDs, original payment/aggregate version, type, JSONB payload and timestamps. V4 adds independently allocated event_sequence, immutable envelope/exact UTF-8 bytes/SHA-256, safe delivery status/error/due/attempt metadata and fenced renewable stream leases. Unique (payment_id,event_sequence) and one terminal event per payment replace aggregate-version uniqueness. The 6.3 opt-in relay publishes only terminal outcomes, using bounded turns, SKIP LOCKED, broker acknowledgement and durable retry/quarantine. Historical terminal events retain identity/content and are never sent as fraud requests. V5 supports explicitly accepted PaymentRequested.v1 and result-causation links for later gated outcomes. The 6.5 opt-in fraud consumer commits result/workflow/joining posting/inbox together and acknowledges after commit; review remains PENDING. Default synchronous services and existing ledger constraints remain intact. Current payment statuses are PENDING, COMPLETED and REJECTED only. Review/technical states live in internal workflows. Request/result contracts are implemented; actual scoring, generation advancement and review release remain future work.
+The opt-in relay publishes typed requests and terminal facts with stable IDs, immutable bytes,
+per-payment sequences and acknowledgement/retry/quarantine. Both LOW_RISK authority and
+canonical human-review authority preserve original assessment/inbox evidence. Terminal
+review rejections use the existing safe code FRAUD_REVIEW_REJECTED. Python persists its
+first result before publishing; database effects/deduplication precede Kafka acknowledgement.
+Transport is at least once. See [Phase 8 completion](docs/phase-8-completion.md) and
+[decision/recovery details](docs/fraud-review-decisions.md).
+
+Public financial statuses remain PENDING/COMPLETED/REJECTED. Independent human review
+states and technical execution states are not financial completion. Customer DTOs add safe
+PROCESSING/UNDER_REVIEW/COMPLETED/UNSUCCESSFUL lifecycle projection after ownership checks.
+Funding remains synchronous; async admission defaults off and requires separate live approval.
 
 ### Validation evidence
+
+Current totals are the 8.7 **1,522 tests / 26 zero-discrepancy checks** above; the following
+Phase 5 measurements are historical and are not newly rerun finalization results.
 
 The [Phase 5 completion report](frontend/docs/phase-5-completion.md) records verification on 2026-12-17: **298 backend tests, 312 frontend tests, 5 real-HTTP integration tests and 57 browser checks**, totaling **672 checks**, including browser-project repetitions rather than 672 distinct journeys. It records passing lint, typecheck, formatting, build and documentation-link checks.
 
@@ -327,12 +559,15 @@ Verified against controllers, DTOs and security configuration:
 | GET        | `/api/admin/status`                                                                     | Active ADMIN access check, not platform statistics                  |
 | POST       | `/api/admin/payments/funding`                                                           | Active ADMIN; simulated funding with Idempotency-Key                |
 | GET        | `/api/admin/payments/{id}`                                                              | Active ADMIN; known payment inspection                              |
+| GET        | `/api/admin/fraud-reviews` and `/api/admin/fraud-reviews/{id}`                          | Current ACTIVE/ADMIN; queue/investigation                           |
+| POST       | `/api/admin/fraud-reviews/{id}/approve` and `/api/admin/fraud-reviews/{id}/reject`      | Current ACTIVE/ADMIN; justification-only immutable decision         |
+| GET        | `/api/admin/audit-logs`                                                                 | Current ACTIVE/ADMIN; paginated canonical review audits             |
 | GET        | `/actuator/health`                                                                      | Public status only                                                  |
 | GET        | `/actuator/health/**`, `/actuator/info`, `/actuator/metrics/**`, `/actuator/prometheus` | Current active ADMIN; see operating guide                           |
 
 Actor identity comes only from the JWT, with current database eligibility/role checks. Missing/non-owned customer resources return the same 404. Financial POSTs require exactly one nonblank key of at most 128 Java string characters: new payment 201, replay 200, with Location/Idempotent-Replay metadata; a new business REJECTED payment also returns 201. Conflicting request reuse returns 409. Infrastructure 503 may include the accepted payment Location for recovery. See [the full payment contract](backend/docs/payment-api.md).
 
-Payment/transaction pages default to 20, cap at 100 and order by createdAt then UUID descending. Payment history includes lifecycle outcomes; transaction history contains only committed financial postings. No counterparty/admin account lookup or search, account-status modification, refresh-token or fraud-review endpoint is implemented.
+Payment/transaction pages default to 20, cap at 100 and order by createdAt then UUID descending. Payment history includes lifecycle outcomes; transaction history contains only committed financial postings. The five review/audit endpoints are implemented; see [their separate contract](docs/fraud-review-api.md). Review decisions use intrinsic tuple idempotency, not financial Idempotency-Key headers. Counterparty/account lookup, account-status modification and refresh-token APIs remain absent.
 
 ## Phase 6 — milestones and approval boundaries
 
@@ -442,14 +677,13 @@ local targets/anchors and non-documentation preservation are checked for finaliz
 Asynchronous admission remains off; Phase 7 dataset/model/Python/risk-owned persistence
 scope is preserved. All changes remain uncommitted; existing 6.7 work is retained.
 
-The agreed future flow remains: PENDING plus request event atomically → Kafka → Python fraud assessment → backend validates/deduplicates the result → fresh eligibility/funds checks before low-risk posting; high-risk outcomes await authorized review. Python never writes balances or ledger entries, AI failure never silently approves and there are no initial fund holds. Acceptance, fraud gates and validated consumer foundations are implemented behind disabled admission controls; the real Python scorer and approved live cutover remain future work.
+The agreed flow at the Phase 6 checkpoint was: PENDING plus request event atomically → Kafka → Python fraud assessment → backend validates/deduplicates the result → fresh eligibility/funds checks before low-risk posting; high-risk outcomes await authorized review. Python never writes balances or ledger entries, AI failure never silently approves and there are no initial fund holds. Phase 6 implemented acceptance, fraud gates and validated consumption behind disabled admission. Phases 7–8 subsequently implemented the real Python scorer and audited human release; live cutover remains unapproved.
 
 ## Later phases
 
-- Phase 7 (in progress): PaySim notebooks and the reusable offline pipeline select the calibrated Random Forest with amount/sender_balance/recipient_balance, validation-selected threshold and MLflow tracking. The internal inference foundation verifies the trusted artifact, metadata and approved 0.25 policy before readiness; Milestone 7.9.1 adds compatible v2 event contracts, immutable balance snapshots and strict eligibility/threshold gates. Opt-in Kafka assessment integration is implemented in 7.9.2; durable risk-owned persistence/recovery is implemented in 7.9.3; release approval, broader qualification and live cutover remain future work; see the ML and inference guides for tested scope and limitations.
-- Phase 8: manual risk review, authorized approval/rejection, durable audit trail, customer status and admin review UI; preserve ledger invariants.
-- Phase 9: security review, token revocation/refresh design, rate limiting, secure admin provisioning, CI/CD, containers, monitoring and operational hardening.
-- Phase 10: deployment feasibility (CSC Rahti resources and services must be verified), deployment, smoke tests, architecture diagrams, portfolio documentation and demonstration.
+- Phases 7 and 8 are complete within their documented educational/model/transport/review scope; live activation is not approved. See [Phase 7 evidence](docs/phase-7-integration-review.md) and [Phase 8 completion](docs/phase-8-completion.md).
+- **Phase 9 — next, not started:** security review, token revocation/refresh design, rate limiting, secure admin provisioning, CI/CD and operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
+- Phase 10: deployment feasibility (CSC Rahti resources/services require verification), deployment, smoke tests, diagrams, portfolio documentation and demonstration.
 
 ## Technical debt and limitations
 
@@ -457,7 +691,7 @@ The agreed future flow remains: PENDING plus request event atomically → Kafka 
 - Registration detail: normalized email uniqueness is enforced by PostgreSQL. AuthService checks existsByEmail before save, but a concurrent losing insert can fall through the generic DataAccessException/TransactionException 503 handler rather than the dedicated duplicate-email 409. This is a source-based error-contract/test gap, not evidence that duplicate accounts bypass the constraint; no new concurrency reproduction was performed in this review.
 - Logging detail: LoginRequest/RegisterRequest/AuthResponse are records with sensitive password/token fields and generated toString behavior. Treat raw DTO logging as a hardening risk. No production logger/System.out/console call exposing these DTOs was found; do not describe an observed credential leak without evidence.
 - Other: refresh/session design, standardized filter-level security errors, account creation idempotency, UUID-only recipient addressing/no lookup API, account pagination/quotas, offset pagination consistency, DB lock timeouts and runtime/schema role separation, reconciliation/query scaling, manual pending recovery, physical-device and screen-reader testing. A conservative missing-recovery marker has no independent support-resolution UI; do not bypass it by inventing a replacement key.
-- No real banking integration. The optional publisher and disabled async foundation are implemented; validated result consumption and bounded deferred-posting recovery are implemented, but no real Python fraud assessment producer is connected to that pipeline. The opt-in Python Kafka foundation does not activate it; transport/admission defaults remain off; 7.9.3 now supplies bounded durable risk recovery without enabling live execution. Generation advancement, general PENDING recovery and review release remain future work. Authenticated wrappers retain REQUIRES_NEW; the consumer uses MANDATORY joining posting in its own inbox transaction, without fabricating a JWT. Audited programmatic redrive and bounded backlog metrics are implemented in 6.6; production operator tooling, alerting, archive cleanup and secure replicated deployment remain incomplete. No claim of production readiness or full WCAG compliance.
+- No real banking integration. The opt-in real Python scorer, durable risk store, validated result consumption and bounded deferred/review execution recovery are implemented and tested. Default admission remains off; live policy/cutover and production deployment are unapproved. Reassessment/generation advancement, general PENDING recovery, HELD intervention, adoption of metadata-only old decisions, dedicated review metrics, operator tooling, archival and replicated/restore/load qualification remain incomplete. Human review release/API/UI are implemented, not future scope. Authenticated wrappers retain REQUIRES_NEW; background execution joins the existing posting core without fabricated JWTs. No production-readiness or full WCAG compliance claim is made.
 
 ## Updating this plan
 

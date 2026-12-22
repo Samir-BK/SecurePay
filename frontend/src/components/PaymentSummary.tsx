@@ -2,17 +2,26 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import { StatusChip } from '@/components/StatusChip'
+import { PaymentProgress } from '@/components/PaymentProgress'
+import { paymentLifecycle } from '@/schemas/payment'
 import type { Payment } from '@/schemas/payment'
 import { formatMoney } from '@/utils/money'
 import { rejectionMessage } from '@/utils/transfer-errors'
 import { paymentType } from '@/utils/payment-labels'
-export function PaymentSummary({ payment }: { payment: Payment }) {
+export function PaymentSummary({
+  payment,
+  showProgress = false,
+}: {
+  payment: Payment
+  showProgress?: boolean
+}) {
   return (
     <Box sx={{ overflowWrap: 'anywhere' }}>
       <Typography variant="h3" component="p" sx={{ mb: 2 }}>
         {paymentType(payment.type)} · {formatMoney(payment.amount)}
       </Typography>
-      <StatusChip status={payment.status} />
+      <StatusChip status={paymentLifecycle(payment)} />
+      {showProgress && <PaymentProgress payment={payment} />}
       <Typography
         component="dl"
         sx={{ m: 0, '& dt': { color: 'text.secondary', mt: 2 }, '& dd': { m: 0, mt: 0.5 } }}
@@ -49,7 +58,9 @@ export function PaymentSummary({ payment }: { payment: Payment }) {
         </Alert>
       ) : payment.status === 'PENDING' ? (
         <Alert severity="info" sx={{ mt: 2 }}>
-          Pending lifecycle record. A completed financial transaction has not been confirmed.
+          {paymentLifecycle(payment) === 'UNDER_REVIEW'
+            ? 'This payment is under review. Approval and completion are not guaranteed.'
+            : 'Pending lifecycle record. A completed financial transaction has not been confirmed.'}
         </Alert>
       ) : (
         <Typography color="text.secondary" sx={{ mt: 2 }}>

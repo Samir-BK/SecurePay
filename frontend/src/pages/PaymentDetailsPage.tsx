@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
 import { HistoryError } from '@/components/HistoryError'
+import { PaymentRefreshNotice } from '@/components/PaymentRefreshNotice'
 import { PaymentSummary } from '@/components/PaymentSummary'
 import { PaymentRecoveryNotice } from '@/components/PaymentRecoveryNotice'
 import { usePayment } from '@/hooks/useHistory'
@@ -27,6 +28,7 @@ export function PaymentDetailsPage() {
         }
       />
       <PaymentRecoveryNotice />
+      <PaymentRefreshNotice paused={query.refreshPaused} />
       {!valid ? (
         <EmptyState
           title="Payment unavailable"
@@ -43,7 +45,7 @@ export function PaymentDetailsPage() {
         />
       ) : (
         <Paper variant="outlined" sx={{ p: 3 }}>
-          <PaymentSummary payment={query.data} />
+          <PaymentSummary payment={query.data} showProgress />
           <Button
             disabled={query.isFetching}
             onClick={() => {

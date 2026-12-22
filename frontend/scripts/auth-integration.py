@@ -47,13 +47,17 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
         # Never load repository .env files or reuse an existing database/container.
         build_backend = Path(directory) / "backend"
         shutil.copytree(backend, build_backend, ignore=shutil.ignore_patterns("target", ".git", ".env", ".env.*", "*.log", ".idea"))
-        run([str(build_backend / "mvnw"), "-q", "-DskipTests", "package"], cwd=build_backend)
+        cache=Path(directory)/"maven-repository"
+        seed=os.environ.get("SECUREPAY_TEST_MAVEN_CACHE_SEED")
+        if seed:shutil.copytree(Path(seed),cache)
+        run([str(build_backend / "mvnw"), "-q", f"-Dmaven.repo.local={cache}", "-DskipTests", "package"], cwd=build_backend)
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(("SPRING_", "DB_", "JWT_", "SECUREPAY_"))
+               if not key.startswith(("SPRING_", "DB_", "JWT_", "SECUREPAY_", "TRANSFER_", "FRAUD_", "OUTBOX_", "KAFKA_"))
                and key not in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")}
         env.update(DB_HOST="127.0.0.1", DB_NAME="securepay_auth_smoke", DB_USERNAME="smoke",
                    DB_PASSWORD=secrets.token_urlsafe(24), JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode(),
-                   JWT_EXPIRATION_SECONDS="900" if "--review" in sys.argv else "60", SPRING_PROFILES_ACTIVE="", SPRING_CONFIG_LOCATION="classpath:/application.properties")
+                   JWT_EXPIRATION_SECONDS="900" if "--review" in sys.argv else "60", SPRING_PROFILES_ACTIVE="", SPRING_CONFIG_LOCATION="classpath:/application.properties",
+                   SECUREPAY_KAFKA_ENABLED="false",TRANSFER_ASYNC_ENABLED="false",FRAUD_CONSUMER_ENABLED="false",OUTBOX_PUBLISHER_ENABLED="false")
         run(["docker", "run", "--detach", "--rm", "--name", name, "-p", "127.0.0.1::5432",
              "-e", "POSTGRES_USER=smoke", "-e", "POSTGRES_DB=securepay_auth_smoke", "-e", "POSTGRES_PASSWORD", "postgres:17"],
             env={**env, "POSTGRES_PASSWORD": env["DB_PASSWORD"]})

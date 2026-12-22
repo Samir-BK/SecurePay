@@ -33,6 +33,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend-jar", type=Path, help="Use an explicitly built current-source test jar")
     parser.add_argument("--browser", action="store_true", help="Run the async real-browser matrix too")
+    parser.add_argument("--phase8", action="store_true", help="Include real-model fraud review decisions, recovery and browser qualification")
     args = parser.parse_args()
     project = "securepay-phase7-test-" + uuid4().hex[:12]
     model = ROOT / "ml/artifacts/fraud_model.joblib"
@@ -142,6 +143,11 @@ def main():
             with response:
                 raw=response.read()
                 return response.status,json.loads(raw,parse_float=Decimal) if raw else None,dict(response.headers)
+
+        def kill_backend():
+            # Only this runner's explicitly created child is eligible for crash injection.
+            assert server is not None and server in processes and server.poll() is None
+            server.kill();server.wait(10)
 
         def start_backend(enabled=True):
             nonlocal server
@@ -274,7 +280,15 @@ def main():
             no_post(hid);assert risk_result(hid)["payload"]["outcome"]=="REVIEW_REQUIRED"
             assert balance(high_from["account"])==Decimal("1000.00") and balance(high_to["account"])==0
             assert request("POST","/api/payments/transfers",high_body,high_from["token"],high_key)[1]["status"]=="PENDING"
-            scenarios.append("real high-risk review remains PENDING without journals or manual-review expansion")
+            scenarios.append("real high-risk review remains PENDING without journals")
+            review_fixture={}
+            if args.phase8:
+                from types import SimpleNamespace
+                from review_lifecycle import verify_reviews
+                review_fixture=verify_reviews(SimpleNamespace(request=request,sql=sql,scalar=scalar,until=until,
+                    customer=customer,pair=pair,transfer=transfer,fund=fund,status=status,terminal=terminal,no_post=no_post,
+                    balance=balance,risk_result=risk_result,admin=admin,admin_token=admin_token,scenarios=scenarios,
+                    kill_backend=kill_backend,start_backend=start_backend,publish=publish,consumed=consumed))
 
             # Both requests see the same pre-execution funds; the second must recheck after posting.
             compose("stop","fraud-service")
@@ -339,12 +353,21 @@ def main():
                 until(vite_ready)
                 worker=compose("ps","-q","fraud-service").stdout.strip()
                 fixture={"baseURL":f"http://127.0.0.1:{vite_port}","project":project,"worker":worker,
-                    "adminEmail":credentials["email"],"adminPassword":credentials["password"]}
+                    "adminEmail":credentials["email"],"adminPassword":credentials["password"],**review_fixture}
                 browser_env={**env,"SECUREPAY_ASYNC_E2E_FIXTURE":json.dumps(fixture)}
-                browser=subprocess.run(["npm","exec","playwright","test","--","--config","playwright.async.config.ts"],
-                    cwd=ROOT/"frontend",env=browser_env,text=True,capture_output=True)
-                if browser.returncode:raise AssertionError("Async browser verification failed; credentials withheld: "+browser.stdout[-2000:])
-                print(browser.stdout)
+                browser=subprocess.Popen(["npm","exec","playwright","test","--","--config","playwright.async.config.ts", *( [] if args.phase8 else ["lifecycle.spec.ts"])],
+                    cwd=ROOT/"frontend",env=browser_env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                    bufsize=1,start_new_session=True)
+                processes.append(browser)
+                import re
+                for line in browser.stdout:
+                    safe_output=line
+                    for secret in (credentials["password"],review_fixture.get("secondAdminPassword","")):
+                        if secret:safe_output=safe_output.replace(secret,"[REDACTED]")
+                    safe_output=re.sub(r"Bearer [A-Za-z0-9_.-]+","Bearer [REDACTED]",safe_output)
+                    safe_output=re.sub(r"(?:Browser-only-|Browser-)[a-f0-9-]+!","[test password redacted]",safe_output)
+                    print(safe_output,end="",flush=True)
+                if browser.wait():raise AssertionError("Async browser verification failed; see sanitized output")
                 scenarios.append("real-browser pending, explicit retry, completed/rejected/review outcomes and private session handling")
 
             # Independent SQL invariants reused directly from the existing Java test helper.
@@ -356,19 +379,30 @@ def main():
             extra={
                 "snapshot amount and financial precision":"SELECT count(*) FROM payments WHERE currency<>'EUR' OR scale(amount)>2 OR amount<=0",
                 "snapshot content":"SELECT count(*) FROM outbox_events o JOIN transfer_assessments a ON a.id=o.assessment_id WHERE o.event_type='PaymentRequested.v2' AND ((o.payload->>'senderBalance')::numeric IS DISTINCT FROM a.sender_balance_snapshot OR (o.payload->>'recipientBalance')::numeric IS DISTINCT FROM a.recipient_balance_snapshot)",
-                "low-risk approval on every completed transfer":"SELECT count(*) FROM payments p JOIN transfer_assessments a ON a.payment_id=p.id WHERE p.status='COMPLETED' AND p.type='TRANSFER' AND (a.outcome IS DISTINCT FROM 'LOW_RISK' OR a.risk_score>=0.25 OR a.result_model_digest<>decode('"+approved+"','hex'))",
+                "real-model authority on every completed transfer":"SELECT count(*) FROM payments p JOIN transfer_assessments a ON a.payment_id=p.id WHERE p.status='COMPLETED' AND p.type='TRANSFER' AND (a.result_model_digest<>decode('"+approved+"','hex') OR NOT ((a.outcome='LOW_RISK' AND a.risk_score<0.25) OR (a.outcome='REVIEW_REQUIRED' AND valid_review_execution(p.id,false))))",
             }
             for name,query in extra.items():assert scalar(query)=="0",name
-            until(lambda:scalar("SELECT count(*) FROM outbox_events WHERE published_at IS NULL")=="0")
+            def publication_drained():
+                # Never hide poison/quarantine behind a generic timeout; print only safe grouped metadata.
+                poisoned=scalar("SELECT coalesce(json_agg(t)::text,'[]') FROM (SELECT event_type,delivery_state,last_error_code,count(*) FROM outbox_events WHERE delivery_state='QUARANTINED' GROUP BY event_type,delivery_state,last_error_code)t")
+                assert poisoned=="[]", "Unpublished quarantined outbox groups: "+poisoned
+                return scalar("SELECT count(*) FROM outbox_events WHERE published_at IS NULL")=="0"
+            until(publication_drained)
             assert scalar("SELECT count(*) FROM risk.outbox WHERE state<>'DELIVERED'",risk=True)=="0"
             transfers=int(scalar("SELECT count(*) FROM payments WHERE type='TRANSFER'"))
             assessments=int(scalar("SELECT count(*) FROM risk.assessments",risk=True))
             assert transfers==assessments
+            if args.phase8:
+                from review_lifecycle import verify_model_evidence
+                verify_model_evidence(scalar)
             print(json.dumps({"status":"PASS","scenarios":scenarios,"reconciliation_checks":len(checks)+len(extra),
                 "reconciliation_mismatches":0,"transfers":transfers,"durable_assessments":assessments,
                 "payment_states":scalar("SELECT json_object_agg(status,n) FROM (SELECT status,count(*) n FROM payments GROUP BY status)t"),
                 "journals":int(scalar("SELECT count(*) FROM ledger_journals")),"ledger_entries":int(scalar("SELECT count(*) FROM ledger_entries")),
-                "outbox_events":int(scalar("SELECT count(*) FROM outbox_events")),"model_digest":approved,
+                "outbox_events":int(scalar("SELECT count(*) FROM outbox_events")),
+                "reviews":scalar("SELECT json_object_agg(status,n) FROM (SELECT status,count(*) n FROM fraud_reviews GROUP BY status)t"),
+                "review_executions":scalar("SELECT json_object_agg(stage,n) FROM (SELECT stage,count(*) n FROM fraud_review_executions GROUP BY stage)t"),
+                "audit_records":int(scalar("SELECT count(*) FROM audit_logs")),"model_digest":approved,
                 "admission_enabled_only_in_disposable_environment":True}))
             assert hashlib.sha256(model.read_bytes()).hexdigest()==approved
             assert hashlib.sha256(metadata.read_bytes()).hexdigest()==original_metadata

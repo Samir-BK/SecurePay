@@ -1,13 +1,12 @@
 # Payment REST API (Milestone 4.6)
 
-**Current Phase 6 contract:** endpoints/DTOs and default synchronous behavior are preserved.
-The opt-in request/terminal relay, validated result consumer and bounded deferred worker
-are implemented. After a separately approved cutover, transfers return 201/PENDING and
-replay 200/current state; gated posting requires valid assessment and fresh financial checks.
-Funding stays synchronous, no review/redrive HTTP endpoint is added, and admission remains
-disabled. The Phase 4 and milestone checkpoints below retain historical evidence. See
-[Phase 6 completion](../../docs/phase-6-completion.md) and the
-[verified 510-test integrity review](event-driven-financial-integrity-review.md).
+**Current Phase 8 contract:** [completion](../../docs/phase-8-completion.md) consolidates
+fraud-gated payment execution, administrator review/audit APIs and safe customer lifecycle.
+The additive [lifecycleStatus contract](../../docs/customer-payment-lifecycle.md) preserves
+financial status, ownership and original idempotency/recovery. Approved review metadata
+alone cannot execute a payment; V10 requires canonical audit-linked execution authority.
+Async acceptance remains opt-in/disabled by default; funding remains synchronous.
+The original Phase 4 and 6 checkpoint results below remain historical.
 
 All endpoints require a valid bearer JWT. Actor UUIDs come exclusively from the
 validated JWT subject. Request bodies and query parameters cannot select the actor.
@@ -38,6 +37,23 @@ Funding body contains only `destinationAccountId` and `amount`. Amounts must be
 positive, with at most 17 integer digits and 2 fractional digits. Currency is fixed
 to EUR. The existing account/user eligibility, locking, sufficient-funds, overflow,
 ledger reconciliation, and atomic outbox guarantees remain in force.
+
+The related review/audit endpoints require current ACTIVE/ADMIN authorization:
+
+| Method | Route                                   | Meaning                                             |
+| ------ | --------------------------------------- | --------------------------------------------------- |
+| GET    | `/api/admin/fraud-reviews`              | Filtered paginated queue                            |
+| GET    | `/api/admin/fraud-reviews/{id}`         | Investigation and separate payment/execution states |
+| POST   | `/api/admin/fraud-reviews/{id}/approve` | Validated justification; identity only from JWT     |
+| POST   | `/api/admin/fraud-reviews/{id}/reject`  | Atomic rejection/audit/outbox; no journal           |
+| GET    | `/api/admin/audit-logs`                 | Filtered append-only canonical review audit history |
+
+Decisions return 200/replay metadata, conflicts 409 and missing reviews 404. Their
+intrinsic `(review, action, reviewer, normalized justification)` retry contract is distinct
+from financial Idempotency-Key. Approval can remain PENDING or end in business rejection;
+never infer financial completion from approval. Customer APIs expose only safe lifecycle,
+not ML evidence, administrator justification or audit data. See the
+[full review API](../../docs/fraud-review-api.md) for filters, pagination and DTOs.
 
 ## Idempotency and outcomes
 
