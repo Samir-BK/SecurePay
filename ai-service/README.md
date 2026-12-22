@@ -177,3 +177,21 @@ backend fraud gate plus real frontend pending/completed/rejected behavior. It ne
 uses development data or enables shared admission. See [verified results and controlled
 activation safeguards](../docs/phase-7-integration-review.md) for prerequisites, test
 counts, financial reconciliation and pause-only rollback.
+
+## Phase 8.7 review lifecycle integration
+
+The existing isolated real-model harness accepts `--phase8` to verify the backend's
+human-review lifecycle without introducing Python payment-writing or decision endpoints:
+
+```sh
+# From the repository root; add --backend-jar for a verified current-source build.
+python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser
+```
+
+Real REVIEW_REQUIRED results remain immutable when an authenticated administrator
+approves or rejects the correlated review. The harness compares persisted risk result
+bytes with financial assessment hashes, checks durable review execution/recovery and
+reconciles balances, journals, audits and outbox records. All policies, fault injection
+and asynchronous cutover belong only to task-owned disposable resources. The trusted
+model is unchanged and asynchronous admission remains disabled by default. See the
+[Phase 8 integration review](../docs/phase-8-integration-review.md) for evidence and limits.

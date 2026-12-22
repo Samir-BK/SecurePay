@@ -1,6 +1,41 @@
 # SecurePay — Development Plan
 
-## Current milestone — Phase 8.6
+## Current milestone — Phase 8.7
+
+The [security and financial integrity review](docs/phase-8-integration-review.md) extends
+our existing isolated real-model HTTP/Kafka/Python harness and browser matrix through the
+complete fraud review lifecycle. Genuine high-risk results exercise admin approval/rejection,
+identical/conflicting/concurrent decisions, fresh funds checks, actual backend SIGKILL and
+natural lease-expiry fencing, unchanged bounded retry exhaustion and fail-closed HELD work.
+Original ML evidence, final audits, execution intents, balances, journals and both outboxes
+are reconciled without using development data or retraining the trusted model.
+
+**Verified 2026-12-22 UTC:** complete backend **676 tests** (49 classes, zero failures/errors/
+skips), frontend **385 tests** (27 files), fraud service **328 tests** (including disposable
+Kafka/PostgreSQL), offline ML **26 tests**, real HTTP **5 tests**, synchronous browser **57
+tests** and expanded real-model asynchronous browser **45 tests** passed. The real-model
+run passed **26 SQL financial/review reconciliation checks with zero mismatches**, plus
+cross-database assessment-byte equality. The independent synchronous browser database also
+had zero reconciliation mismatches. Lint, strict typecheck, formatting and production build
+passed; initial JavaScript remains 494.76 kB (156.69 kB gzip).
+
+Test infrastructure fixes distinguish persistent progress announcements from loading,
+match actual transaction links and await completed page navigation. The synchronous runner
+isolates inherited event-pipeline flags and private Maven caches. The frontend correction
+aligns payment-link accessible names with their visible labels, backed by two new unit
+cases and browser axe checks. A confirmed backend validator omission also blocked
+publication of the existing transfer
+review-rejection code; its narrow allowlist correction adds seven contract regressions.
+No dependency, migration, Docker default or financial rule change was needed. V1–V10,
+notebooks, model/metadata and existing MLflow data remain unchanged; asynchronous admission
+stays disabled by default. Phase 9 is not started. Changes remain uncommitted and unstaged.
+
+Automated axe/contrast, keyboard/focus, three desktop engines, emulated touch/reflow and
+authenticated native zoom provide browser evidence; manual screen-reader/physical-device,
+HA and production deployment qualification remain open. See the review for commands,
+exact financial totals, failed-attempt corrections and the limits of these guarantees.
+
+## Completed milestone — Phase 8.6
 
 The [customer payment lifecycle](docs/customer-payment-lifecycle.md) adds safe server-derived
 PROCESSING/UNDER_REVIEW/COMPLETED/UNSUCCESSFUL presentation alongside unchanged financial

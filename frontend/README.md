@@ -340,3 +340,24 @@ Confirmed completion invalidates owner-scoped account and transaction reads; his
 do not clear uncertain-transfer recovery warnings or replace original keys/payloads.
 See [API mapping, privacy, refresh limits and testing](../docs/customer-payment-lifecycle.md).
 No financial posting rule or default asynchronous-admission flag changes.
+
+## Phase 8.7 full-stack fraud review verification
+
+From the repository root, run:
+
+```sh
+python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser
+```
+
+This extends the disposable real-model runner with administrator review queues,
+investigations, approval/rejection, conflicts, audit history, customer lifecycle refresh
+and actor-isolated uncertain-outcome recovery. It also checks real process-crash recovery,
+lease fencing, retry exhaustion and financial reconciliation before cleanup. The browser
+matrix uses Chromium/Firefox/WebKit desktop and emulated touch phone/tablet, with keyboard,
+axe contrast/accessibility and overflow checks. The ordinary `npm run test:fullstack`
+synchronous HTTP/browser suite remains separate. These internal browser commands require
+the runner's guarded fixtures; never point them at development data.
+
+See the [Phase 8 financial integrity review](../docs/phase-8-integration-review.md) for
+fresh counts, reproduction, reconciliation evidence and manual accessibility limitations.
+Default asynchronous admission remains disabled.

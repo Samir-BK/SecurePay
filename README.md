@@ -428,7 +428,7 @@ Milestones 8.1/8.2 add a forward-only V9 review/audit schema, automatic pending 
 creation from accepted REVIEW_REQUIRED assessments and protected append-only history.
 Review status is separate from payment status; no decision execution, new REST route,
 frontend review UI or asynchronous activation is supplied. See [schema, relationships
-and transaction boundaries](docs/fraud-review-architecture.md) and [current milestone](PLAN.md#current-milestone--phase-81--82).
+and transaction boundaries](docs/fraud-review-architecture.md) and [current milestone](PLAN.md#completed-foundation--phase-81--82).
 
 ### Phase 8.3 review decisions
 
@@ -455,3 +455,12 @@ and unsuccessful outcomes through an additive safe lifecycle status. Bounded GET
 and completion-driven financial-cache invalidation preserve original payment idempotency
 and uncertainty recovery. See [the customer lifecycle contract](docs/customer-payment-lifecycle.md).
 Posting/fraud gates and default-disabled asynchronous admission are unchanged.
+
+### Phase 8.7 — security and financial integrity testing
+
+The [integration review](docs/phase-8-integration-review.md) records disposable real-model
+HTTP/Kafka and browser testing of administrator review decisions, durable execution,
+crash recovery, authorization/privacy, immutable audit evidence and financial reconciliation.
+Use `python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser` from the
+root for the expanded isolated runner. It preserves the trusted model and development data;
+no live asynchronous admission or Phase 9 functionality is enabled.
