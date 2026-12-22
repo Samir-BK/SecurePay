@@ -365,3 +365,12 @@ See the [Phase 8 completion report](../docs/phase-8-completion.md) and
 reconciliation evidence and manual accessibility limitations. Documentation finalization
 does not rerun those suites.
 Default asynchronous admission remains disabled.
+
+## Phase 9.3 backend integration
+
+The backend now rejects unknown JSON fields/duplicate keys and returns safe authentication
+errors plus 429/Retry-After. Existing typed requests remain compatible; auth error presentation
+already handles 429. Financial mutations retain their original idempotency/recovery rules and
+are never automatically retried after rate/error responses. No frontend secret configuration
+is introduced. API versus static-host header responsibilities and deployment settings are in
+the [9.3 security guide](../docs/api-security-and-deployment.md).

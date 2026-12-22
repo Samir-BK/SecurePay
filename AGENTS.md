@@ -5,7 +5,7 @@
 SecurePay is an educational, simulated payment processing platform and full-stack portfolio
 project. It does not process real money or connect to real banks. Prioritize correctness,
 security, maintainability and demonstrable engineering depth. Phases 1–8 are complete within
-their documented scope; Phase 9 — Security Hardening and DevOps is in progress: 9.1 architecture and 9.2 sessions are implemented; 9.3–9.7 remain planned.
+their documented scope; Phase 9 — Security Hardening and DevOps is in progress: 9.1–9.3 are implemented within recorded scope; 9.4–9.7 remain planned.
 The implemented pipeline includes trusted-model Python inference/Kafka/durable risk storage,
 fraud-gated backend execution and authenticated admin review/audit API/UI with safe customer
 lifecycle projection. Asynchronous admission remains disabled by default. No live cutover,
@@ -32,7 +32,7 @@ and [PLAN.md](PLAN.md) for scope, historical validation and remaining debt.
 - Acceptance commits a durable PENDING intent independently using REQUIRES_NEW. Default synchronous mode creates no request event; async mode atomically creates the workflow, assessment snapshot and PaymentRequested.v2 outbox event with immutable pre-execution balances. Posting/rejection occurs in a separate transaction. Completed posting atomically updates balances, journal/entries, payment status and its outbox event; durable rejection changes status and records an event without a financial journal.
 - Preserve deterministic posting locks: payment, then shared user rows in PostgreSQL UUID order, then account rows in UUID order. Transfer acceptance also orders shared account locks before foreign-key checks. Keep bounded deadlock/serialization retries, optimistic versions, ownership checks and database constraints.
 - Preserve actor/payment-type-scoped idempotency, canonical request fingerprints and original keys/payloads on retries. Conflicting reuse must not post money. Never silently retry an uncertain payment with a new key. Account creation has no backend idempotency contract; do not assume exactly-once creation after a lost response.
-- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8/V9/V10/V11. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
+- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8/V9/V10/V11/V12. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
 
 - V8 captures both account balances under ordered shared locks in the acceptance transaction. New v2 requests/results retain existing topic names with explicit schema versions; missing v1 snapshots never default to zero or authorize new posting. LOW_RISK requires an eligible TRANSFER snapshot (`amount <= sender_balance`) and a score strictly below the matched policy threshold; equality requires review. See [current contracts](docs/payment-fraud-event-contracts.md).
 
@@ -138,3 +138,15 @@ and never automatically retry financial POSTs. Same-session renewal must retain 
 real switches must fence responses and clear private caches. Unconfirmed logout blocks cookie
 restoration. See [session contracts](docs/authentication-sessions.md). Preserve V1–V11; schema
 changes are forward-only. Phase 9 focused checks are separate from its final full regression.
+
+## Phase 9.3 API and deployment security
+
+Preserve process-local bounded auth/peer/actor rate limits, JSON 429 Retry-After, strict JSON
+and body/parser limits. Socket peers are authoritative; never trust arbitrary forwarded IPs.
+Security filters return safe DTOs, not decoder/parser/SQL details. Management commands are
+explicit offline modes; do not expose admin provisioning over HTTP. V12 provisioning evidence
+is append-only and separate from original assessment-correlated review audit. Preserve
+runtime-grants.sql column lock privileges, all ledger/fraud gates and immutable history.
+The deployment profile requires offline migrations, a restricted runtime role, protected
+file/env secrets and verified transport configuration. Never mount migration passwords into
+runtime or apply bootstrap/ownership changes to development data. See [9.3 operations](docs/api-security-and-deployment.md).

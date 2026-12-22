@@ -2,7 +2,7 @@
 
 SecurePay is an educational, simulated financial platform. **Phases 1–8 are complete
 within their documented scope**, including ML fraud assessment and administrator fraud
-review/audit management. **Phase 9 — Security Hardening and DevOps is in progress (9.1–9.2).** It does not
+review/audit management. **Phase 9 — Security Hardening and DevOps is in progress (9.1–9.3).** It does not
 process real funds or connect to a real bank. Asynchronous admission stays disabled by
 default; completion is not approval for live activation. See [Phase 8 completion](docs/phase-8-completion.md).
 
@@ -244,7 +244,7 @@ acceptance balance snapshots, v2 request contracts and strict threshold/domain p
 synchronous behavior and earlier financial constraints are preserved. V9 adds one
 assessment-correlated review per payment and canonical append-only audits, with safe
 pending-only backfill. V10 adds audit-linked fenced execution intents and human-review
-posting gates without changing ML evidence. V11 adds authentication sessions and refresh digests. Applied V1–V11 must not be edited; future schema changes require forward migrations. V3 safely
+posting gates without changing ML evidence. V11 adds authentication sessions and refresh digests. V12 records privileged administrator provisioning without changing review audit. Applied V1–V12 must not be edited; future schema changes require forward migrations. V3 safely
 backfills zero-balance accounts and refuses nonzero legacy balances; those require a
 separate, explicit opening-accounting migration. New account creation provisions its customer ledger atomically.
 
@@ -471,3 +471,13 @@ See [session contracts, local HTTP setup, tests and limitations](docs/authentica
 For loopback HTTP development set `AUTH_COOKIE_SECURE=false` explicitly in the backend
 environment; use HTTPS with Secure cookies outside loopback. Phase 9 has seven milestones;
 [PLAN.md](PLAN.md) tracks focused evidence and the remaining work. Async admission stays off.
+
+## Phase 9.3 API security and management
+
+Bounded process-local rate limits return JSON 429 with Retry-After. Requests have strict JSON,
+body/parser bounds, safe authentication errors and security headers. Administrator creation
+and migrations are offline commands; V12 records append-only provisioning evidence. The
+`deployment` profile enforces runtime database restrictions and authenticated transport
+configuration. Existing Compose volumes/ports and development data remain untouched.
+See [setup, commands, grants, secrets and deployment limitations](docs/api-security-and-deployment.md).
+Remote TLS/ACL deployment and full regression remain separate qualification; async stays off.

@@ -1,9 +1,10 @@
 # SecurePay — Development Plan
 
-## Current milestone — Phase 9.2: authentication and session management
+## Current milestone — Phase 9.3: API security, permissions and secrets
 
-**9.1 design and 9.2 implementation are complete within their recorded scope; 9.3–9.7 remain planned.**
-See [security architecture](docs/security-architecture.md) and [session implementation](docs/authentication-sessions.md).
+**9.1–9.3 are implemented within their recorded scope; 9.4–9.7 remain planned.**
+See [security architecture](docs/security-architecture.md), [session implementation](docs/authentication-sessions.md)
+and [9.3 operations](docs/api-security-and-deployment.md).
 V11 adds durable session authority/hashed refresh credentials. Short JWTs, rotation/reuse
 revocation, secure cookie/CSRF endpoints, frontend renewal/restoration and session switching
 preserve payment recovery and financial/fraud controls. Async admission remains disabled.
@@ -32,15 +33,15 @@ claims production qualification. Original Phase 8 checkpoint narratives retain t
 
 ## Finalized Phase 9 roadmap — seven milestones
 
-| Milestone | Scope                                                         | Status / acceptance criteria                                                                                                                                                                                                                                               |
-| --------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 9.1       | Security architecture and threat modelling                    | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                                                                     |
-| 9.2       | Authentication and session management                         | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                                                                        |
-| 9.3       | API/browser security, administrator access and abuse controls | Planned; object/function/property negative tests, bounded rate/resource policy, safe errors/financial replay, production browser headers, secure admin provisioning and proportionate step-up policy. No shipping administrator credentials.                               |
-| 9.4       | PostgreSQL, Kafka, fraud-service and data trust               | Planned; separate runtime/migrator credentials and restricted grants/network access; authenticated TLS/topic/group identities; artifact/model provenance and fail-closed recovery. Disposable tests deny wrong principals and preserve exact results/offsets.              |
-| 9.5       | Container, dependency and CI/CD hardening                     | Planned; extend existing images/networks and pin trusted build inputs; triage relevant dependency/image findings; minimal-permission CI with sanitized isolated tests, secret/security checks, SBOM/provenance and no untrusted-PR secrets. No live deployment authorized. |
-| 9.6       | Observability, incident response and recovery                 | Planned; safe security events/retention, bounded telemetry and tested audited intervention/paired financial-risk restore/redelivery. Preserve holds, identities, audit, monotonic budgets and zero financial discrepancies.                                                |
-| 9.7       | Integrated security validation and Phase 9 completion         | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.                                                       |
+| Milestone | Scope                                                       | Status / acceptance criteria                                                                                                                                                                                                                                               |
+| --------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9.1       | Security architecture and threat modelling                  | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                                                                     |
+| 9.2       | Authentication and session management                       | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                                                                        |
+| 9.3       | API security, rate limits, database permissions and secrets | Implemented within local/controlled deployment scope; see focused evidence below. Admin CLI/audit, strict JSON/errors/headers, bounded budgets, runtime grants and deployment validation.                                                                                  |
+| 9.4       | Data/service trust deployment qualification                 | Planned; extend the 9.3 grant/TLS foundations with real certificate/ACL/principal denial evidence, model provenance and operator-safe rollout; no duplicated infrastructure or automatic live activation.                                                                  |
+| 9.5       | Container, dependency and CI/CD hardening                   | Planned; extend existing images/networks and pin trusted build inputs; triage relevant dependency/image findings; minimal-permission CI with sanitized isolated tests, secret/security checks, SBOM/provenance and no untrusted-PR secrets. No live deployment authorized. |
+| 9.6       | Observability, incident response and recovery               | Planned; safe security events/retention, bounded telemetry and tested audited intervention/paired financial-risk restore/redelivery. Preserve holds, identities, audit, monotonic budgets and zero financial discrepancies.                                                |
+| 9.7       | Integrated security validation and Phase 9 completion       | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.                                                       |
 
 This consolidation combines the previous API/browser scopes (old 9.3/9.4), data/service-trust
 scopes (old 9.5/9.6), and container/CI scopes (old 9.7/9.8); operations and final validation
@@ -74,13 +75,45 @@ Dependencies: 9.2 → 9.3; 9.4 informs 9.5; 9.6 qualifies operation; 9.7 validat
   See [limitations and exact configuration](docs/authentication-sessions.md).
 - Commit review additionally verified that both documented AUTH_SESSION lifetime variables override defaults; its five configuration tests pass. Changes are grouped into related commits at the user's request; full regressions remain deferred to Phase 9.7.
 
+### 9.3 focused implementation evidence
+
+- Lightweight bounded in-memory peer/auth/actor budgets, safe 429 and Retry-After; no Redis/gateway.
+- Body/parser bounds, unknown/duplicate JSON rejection, sanitized 401/403, API CSP/referrer/permissions
+  headers, exact CORS and existing session/CSRF protections. Client actor/reviewer fields return 400;
+  valid commands still derive the actor exclusively from JWT. Concurrent registration returns 409.
+- Offline `migrate` and `provision-admin` commands; V12 append-only provisioning evidence. Existing
+  V1–V11, financial audit and fraud rules remain unchanged. No historical admin decisions invented.
+- Explicit limited runtime grants and controlled new-database provisioning; deployment startup
+  denies owner/superuser/membership/unsafe privileges and migration secrets in runtime.
+- External env/file secret loading, redacted DTOs, sanitized failures, deployment TLS and SASL_SSL
+  configuration. Existing Compose services/volumes/ports remain unchanged; async stays disabled.
+- Validation: **172 distinct targeted backend tests** across focused runs (7 limiter/filter,
+  11 secret/transport, 10 auth service, 5 API boundary, 3 real-chain rate limits, 18 sessions,
+  9 authentication, 1 restricted-runtime financial/permission, 1 real role/bootstrap/management,
+  34 payment API, 49 review API and 24 funding tests), all passing, zero failures/errors/skips.
+  **6 real-HTTP frontend/backend checks pass**, now using actual private DB/JWT secret files.
+  Financial reconciliation reports zero mismatches: balances 87.66/12.34 EUR, four balanced
+  journals/eight entries/six outbox events, one unposted pending transfer. Packaged CLI
+  checks verify all 12 migrations and one audited administrator in a fresh database without
+  HTTP startup; invalid input exposes no secrets. Targeted Maven packaging,
+  documentation formatting/links, Python syntax and Git diff checks pass. Existing Mockito/JDK
+  notices remain unsuppressed. No full regression or live remote TLS/ACL qualification is claimed.
+- Commands: targeted Maven security/auth tests, payment/review/funding tests, real PostgreSQL
+  management/permissions tests, and `python3 frontend/scripts/auth-integration.py` against disposable
+  PostgreSQL/actual backend/Vite. Full backend/frontend/Kafka/Python/ML/browser regression is
+  reserved for 9.7; no live TLS/ACL/load or existing-development database changes are claimed.
+- Limits: per-process budgets/restarts/NAT aggregation, manual database ownership/credential rollout,
+  trusted operator/migrator authority, no MFA/step-up/session UI, remote host/TLS/ACL/rotation and
+  restore qualification remain later scope. See [operating guide](docs/api-security-and-deployment.md).
+- Related implementation, tests and documentation are committed separately at the user's request; no push is performed.
+
 ## Completed Phase 8 baseline — integrated from main
 
 **Phase 8 — Fraud Review and Audit Management is complete (8.1–8.8).** See the
 [completion report](docs/phase-8-completion.md) for the architecture, V9–V10, admin
 service/API/UI, customer lifecycle, financial guarantees and technical debt. The milestone
 table there records every completed deliverable. Phase 9.1 security architecture is now
-documented above; 9.3–9.7 implementation remains planned. Phase 10 deployment is later scope.
+documented above; 9.4–9.7 implementation remains planned. Phase 10 deployment is later scope.
 
 **Final evidence: 1,522 passing tests and 26 successful reconciliation checks with zero
 discrepancies**, reused from the verified 2026-12-22 Milestone 8.7 result below. Counts are
@@ -554,7 +587,7 @@ and unstaged.
 | 6     | Kafka and event-driven backend         | Complete; opt-in transport and guarded admission                            |
 | 7     | ML fraud detection                     | Complete within documented model/inference/transport scope; no live cutover |
 | 8     | Fraud review and audit management      | Complete: milestones 8.1–8.8; see completion report                         |
-| 9     | Security hardening and DevOps          | **9.1–9.2 complete; 9.3–9.7 planned**                                       |
+| 9     | Security hardening and DevOps          | **9.1–9.3 complete; 9.4–9.7 planned**                                       |
 | 10    | Deployment and project finalization    | Planned; feasibility and approvals remain required                          |
 
 Eight of ten phases are complete (phase count, not effort estimate). Completion does not
@@ -756,7 +789,7 @@ The agreed flow at the Phase 6 checkpoint was: PENDING plus request event atomic
 ## Later phases
 
 - Phases 7 and 8 are complete within their documented educational/model/transport/review scope; live activation is not approved. See [Phase 7 evidence](docs/phase-7-integration-review.md) and [Phase 8 completion](docs/phase-8-completion.md).
-- **Phase 9 — 9.1–9.2 complete; 9.3–9.7 planned:** security review, implemented session revocation/refresh, planned rate limiting, secure admin provisioning, CI/CD and operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
+- **Phase 9 — 9.1–9.3 complete; 9.4–9.7 planned:** security review, implemented session revocation/refresh, planned rate limiting, secure admin provisioning, CI/CD and operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
 - Phase 10: deployment feasibility (CSC Rahti resources/services require verification), deployment, smoke tests, diagrams, portfolio documentation and demonstration.
 
 ## Technical debt and limitations
