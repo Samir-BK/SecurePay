@@ -374,3 +374,11 @@ already handles 429. Financial mutations retain their original idempotency/recov
 are never automatically retried after rate/error responses. No frontend secret configuration
 is introduced. API versus static-host header responsibilities and deployment settings are in
 the [9.3 security guide](../docs/api-security-and-deployment.md).
+
+## Production asset image — Phase 9.4
+
+`Dockerfile` builds the existing typechecked Vite app and serves its static output through
+non-root Nginx on 8080, with same-origin `/api` proxying, SPA fallback, cache/security headers
+and a health probe. Node and tests stay in the build stage. The optional isolated local stack
+publishes loopback 8081 and retains CSRF/HttpOnly cookie/session behavior. See the [container
+and CI guide](../docs/containers-and-ci.md) for role/secrets setup, transport limits and GHCR tags.

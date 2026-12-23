@@ -5,7 +5,7 @@
 SecurePay is an educational, simulated payment processing platform and full-stack portfolio
 project. It does not process real money or connect to real banks. Prioritize correctness,
 security, maintainability and demonstrable engineering depth. Phases 1–8 are complete within
-their documented scope; Phase 9 — Security Hardening and DevOps is in progress: 9.1–9.3 are implemented within recorded scope; 9.4–9.7 remain planned.
+their documented scope; Phase 9 — Security Hardening and DevOps is in progress: 9.1–9.4 are implemented within recorded scope; 9.5–9.7 remain planned.
 The implemented pipeline includes trusted-model Python inference/Kafka/durable risk storage,
 fraud-gated backend execution and authenticated admin review/audit API/UI with safe customer
 lifecycle projection. Asynchronous admission remains disabled by default. No live cutover,
@@ -18,7 +18,7 @@ and [PLAN.md](PLAN.md) for scope, historical validation and remaining debt.
 - `backend/`: Java 21, Spring Boot, Maven, Spring Security/JWT, Spring Data JPA, Flyway and PostgreSQL. Read `backend/pom.xml` and Maven wrapper configuration for authoritative versions.
 - `frontend/`: React, TypeScript, Vite, MUI/Emotion/icons, TanStack Query, Axios, React Router, React Hook Form, Zod and lossless-json. Exact resolved versions are in `frontend/package-lock.json`; the preferred Node version is in `frontend/.nvmrc`.
 - Actual documentation/tests live in `README.md`, `backend/docs/`, `docs/event-driven-architecture.md`, `docs/kafka-local-setup.md`, `docs/outbox-publisher.md`, `docs/asynchronous-transfer-foundation.md`, `docs/fraud-result-consumer.md`, `docs/event-pipeline-operations.md`, `docs/phase-6-completion.md`, `backend/docs/event-driven-financial-integrity-review.md`, `frontend/README.md`, `frontend/docs/`, `backend/src/test/`, colocated frontend tests, `frontend/src/integration/` and `frontend/e2e/`. `frontend/scripts/` contains the isolated full-stack runner and bundle measurement. `compose.yaml` supplies PostgreSQL 17 and a pinned local Kafka 4.4.0 KRaft broker; the backend Kafka foundation is opt-in and does not change payment execution.
-- `ml/` contains the offline notebook-based training pipeline; `ai-service/` contains internal trusted-model inference, health/readiness and strict v2 event schemas. Opt-in Kafka consumer/producer/processor integration lives in `ai-service/app/kafka/`; transport defaults off; 7.9.3 adds a separate risk PostgreSQL store, bounded retries, safe DLQ and audited intervention. `infrastructure/`, root `tests/` and `.github/workflows/` remain empty scaffolding without deployment/CI implementation; empty scaffolds may be absent from a fresh clone. The opt-in Compose `fraud` profile provides a non-root internal runtime, separate persistent risk database and a one-shot migrator with external file secrets and read-only pinned model mounts; see [container operations](docs/fraud-container-operations.md). This local container foundation does not enable Java async admission or qualify a production deployment.
+- `ml/` contains the offline notebook-based training pipeline; `ai-service/` contains internal trusted-model inference, health/readiness and strict v2 event schemas. Opt-in Kafka consumer/producer/processor integration lives in `ai-service/app/kafka/`; transport defaults off; 7.9.3 adds a separate risk PostgreSQL store, bounded retries, safe DLQ and audited intervention. `infrastructure/` now contains container examples/verification and `.github/workflows/` implements gated component CI/image publication. Root `tests/` remains unused scaffolding; no live deployment is implemented. The opt-in Compose `fraud` profile provides a non-root internal runtime, separate persistent risk database and a one-shot migrator with external file secrets and read-only pinned model mounts; see [container operations](docs/fraud-container-operations.md). This local container foundation does not enable Java async admission or qualify a production deployment.
 - Use package-by-layer in `com.securepay`: controller, service, repository, entity, dto (request/response), mapper, security, config, exception and enums. The `event/` layer now contains immutable delivery snapshots, strict request/terminal/result validation and a Kafka sending adapter. Keep financial execution in services; request/result contracts and opt-in ingestion are implemented. Retain the JDBC metadata repositories and caller-joining ledger core; never fake a JWT for background work. Do not reorganize into package-by-feature.
 - Controllers handle HTTP contracts; services own business logic and transactions; repositories handle persistence. Use explicit DTOs and manual mappers. Do not expose entities directly.
 - Frontend layers are api, assets, components, config, context, hooks, layouts, pages, routes, schemas, theme, types and utils. Reuse these conventions.
@@ -150,3 +150,16 @@ runtime-grants.sql column lock privileges, all ledger/fraud gates and immutable 
 The deployment profile requires offline migrations, a restricted runtime role, protected
 file/env secrets and verified transport configuration. Never mount migration passwords into
 runtime or apply bootstrap/ownership changes to development data. See [9.3 operations](docs/api-security-and-deployment.md).
+
+## Phase 9.4 containers and CI
+
+Use the explicit new-project compose.container.yaml overlay for image smoke tests; never
+reset/re-own development volumes. container-local is loopback-only, still checks runtime
+privileges and cannot override deployment TLS. Preserve DynamicUpdate bank writes so ORM
+posting respects narrow column grants and optimistic locking. No image may bake credentials,
+verified model artifacts or MLflow. Use approved read-only fraud model pins; CI synthetic
+readiness fixtures never authorize async posting. Keep API proxy paths/cookies/CSRF intact.
+GHCR write authority belongs only to the gated non-fork main-push job after every CI job passes;
+PR/manual builds are read-only. Pin action SHAs/base digests and preserve amd64/arm64 support.
+Rahti deployment, 9.5 scanners and full Phase 9 regression are separate work. See
+[container/CI guide](docs/containers-and-ci.md).

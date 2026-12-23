@@ -196,3 +196,12 @@ reconciles balances, journals, audits and outbox records. All policies, fault in
 and asynchronous cutover belong only to task-owned disposable resources. The trusted
 model is unchanged and asynchronous admission remains disabled by default. See the
 [Phase 8 integration review](../docs/phase-8-integration-review.md) for evidence and limits.
+
+## Phase 9.4 image delivery
+
+The existing digest-pinned multi-stage/non-root image is retained, with a dependency pip check.
+CI builds/publishes it alongside backend/frontend only after trusted main validation. No model
+or MLflow is included; approved read-only model/metadata pins remain mandatory. A live health
+endpoint with readiness 503 on missing configuration is intentional fail-closed behavior.
+See [container/CI operations](../docs/containers-and-ci.md). Existing local profiles and
+asynchronous-admission defaults are unchanged.

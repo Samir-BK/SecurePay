@@ -1,8 +1,8 @@
 # SecurePay — Development Plan
 
-## Current milestone — Phase 9.3: API security, permissions and secrets
+## Current milestone — Phase 9.4: Docker hardening and GitHub Actions CI/CD
 
-**9.1–9.3 are implemented within their recorded scope; 9.4–9.7 remain planned.**
+**9.1–9.4 are implemented within their recorded scope; 9.5–9.7 remain planned.**
 See [security architecture](docs/security-architecture.md), [session implementation](docs/authentication-sessions.md)
 and [9.3 operations](docs/api-security-and-deployment.md).
 V11 adds durable session authority/hashed refresh credentials. Short JWTs, rotation/reuse
@@ -33,15 +33,15 @@ claims production qualification. Original Phase 8 checkpoint narratives retain t
 
 ## Finalized Phase 9 roadmap — seven milestones
 
-| Milestone | Scope                                                       | Status / acceptance criteria                                                                                                                                                                                                                                               |
-| --------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 9.1       | Security architecture and threat modelling                  | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                                                                     |
-| 9.2       | Authentication and session management                       | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                                                                        |
-| 9.3       | API security, rate limits, database permissions and secrets | Implemented within local/controlled deployment scope; see focused evidence below. Admin CLI/audit, strict JSON/errors/headers, bounded budgets, runtime grants and deployment validation.                                                                                  |
-| 9.4       | Data/service trust deployment qualification                 | Planned; extend the 9.3 grant/TLS foundations with real certificate/ACL/principal denial evidence, model provenance and operator-safe rollout; no duplicated infrastructure or automatic live activation.                                                                  |
-| 9.5       | Container, dependency and CI/CD hardening                   | Planned; extend existing images/networks and pin trusted build inputs; triage relevant dependency/image findings; minimal-permission CI with sanitized isolated tests, secret/security checks, SBOM/provenance and no untrusted-PR secrets. No live deployment authorized. |
-| 9.6       | Observability, incident response and recovery               | Planned; safe security events/retention, bounded telemetry and tested audited intervention/paired financial-risk restore/redelivery. Preserve holds, identities, audit, monotonic budgets and zero financial discrepancies.                                                |
-| 9.7       | Integrated security validation and Phase 9 completion       | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.                                                       |
+| Milestone | Scope                                                       | Status / acceptance criteria                                                                                                                                                                                                |
+| --------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9.1       | Security architecture and threat modelling                  | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                      |
+| 9.2       | Authentication and session management                       | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                         |
+| 9.3       | API security, rate limits, database permissions and secrets | Implemented within local/controlled deployment scope; see focused evidence below. Admin CLI/audit, strict JSON/errors/headers, bounded budgets, runtime grants and deployment validation.                                   |
+| 9.4       | Docker hardening and GitHub Actions CI/CD                   | Implemented; multi-stage non-root images, isolated permission-aware Compose, Nginx proxy and gated versioned GHCR publication. Fresh evidence below.                                                                        |
+| 9.5       | Security scanners and supply-chain finding triage           | Planned; scanner selection, relevant dependency/image/code/IaC findings and explicit remediation/exception policy. No scanners are introduced by 9.4.                                                                       |
+| 9.6       | Observability, incident response and recovery               | Planned; safe security events/retention, bounded telemetry and tested audited intervention/paired financial-risk restore/redelivery. Preserve holds, identities, audit, monotonic budgets and zero financial discrepancies. |
+| 9.7       | Integrated security validation and Phase 9 completion       | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.        |
 
 This consolidation combines the previous API/browser scopes (old 9.3/9.4), data/service-trust
 scopes (old 9.5/9.6), and container/CI scopes (old 9.7/9.8); operations and final validation
@@ -107,13 +107,44 @@ Dependencies: 9.2 → 9.3; 9.4 informs 9.5; 9.6 qualifies operation; 9.7 validat
   restore qualification remain later scope. See [operating guide](docs/api-security-and-deployment.md).
 - Related implementation, tests and documentation are committed separately at the user's request; no push is performed.
 
+### 9.4 focused implementation evidence
+
+- Digest-pinned multi-stage backend/frontend images and retained hardened fraud image; all use
+  non-root users and health/readiness probes. Frontend serves production assets through same-origin
+  Nginx without leaking cookies/forwarding identity. Target images support amd64 and arm64.
+- Explicit new-project Compose overlay: first-volume role bootstrap, one-shot migration, runtime-only
+  secrets, read-only/capability-limited apps and private database network. Existing base development
+  ports/volumes are preserved. container-local retains role checks, loopback-only origins and no
+  runtime migration authority; strict deployment mode cannot be overridden by combining profiles.
+- CI parallelizes Java/React/fraud/offline-ML/container validation with dependency caching and full
+  SHA-pinned actions. Only successful non-fork main pushes can publish versioned GHCR multi-arch
+  images; no PR write authority or deployment secrets. No Rahti or 9.5 scanners implemented.
+- Confirmed integration fix: Hibernate bank writes included unchanged status beyond the narrow
+  runtime grant. DynamicUpdate preserves column restrictions, exact balances and optimistic locking.
+- Fresh validation: **36 targeted backend tests**, **5 infrastructure contract tests** and
+  **1 selected offline ML test** (25 deselected) pass. All 3 images build on native ARM64 and
+  for AMD64; AMD64 JVM/Nginx/Python imports pass. Both pinned verified-model and synthetic
+  fresh-checkout container smoke paths pass: same-origin auth/refresh/logout, CLI admin/account
+  setup, funding, transfers/replay, ownership/history and model readiness/missing-model 503.
+  Each run reconciles 2 journals, 4 entries and 2 outbox events with zero mismatches; artifacts
+  remain unchanged. actionlint 1.7.12, YAML/Compose resolution, dependency compatibility,
+  Python syntax, documentation format/links and diff/secret-boundary checks pass. No broader
+  regression is claimed; an initial private-cache permission warning was fixed through cache placement.
+- Configured CI component suites have not been remotely run/published during this local implementation task.
+  Full combined backend/frontend/HTTP/browser/Kafka/Python/ML regression remains the 9.7 exit gate.
+- Remote TLS/ACL/ingress, image publication permissions, hosted CI behavior, restore/load and
+  actual deployment still require qualification; no live cutover is approved. The local overlay is
+  explicitly plaintext/loopback rather than a production TLS stack. Earlier data/service-trust
+  qualification requirements remain release blockers in later operating/final review work.
+- See [setup, workflow and validation guide](docs/containers-and-ci.md). Related images, Compose/runtime changes, CI/tests and documentation are committed separately at the user's request; no push is performed.
+
 ## Completed Phase 8 baseline — integrated from main
 
 **Phase 8 — Fraud Review and Audit Management is complete (8.1–8.8).** See the
 [completion report](docs/phase-8-completion.md) for the architecture, V9–V10, admin
 service/API/UI, customer lifecycle, financial guarantees and technical debt. The milestone
 table there records every completed deliverable. Phase 9.1 security architecture is now
-documented above; 9.4–9.7 implementation remains planned. Phase 10 deployment is later scope.
+documented above; 9.5–9.7 implementation remains planned. Phase 10 deployment is later scope.
 
 **Final evidence: 1,522 passing tests and 26 successful reconciliation checks with zero
 discrepancies**, reused from the verified 2026-12-22 Milestone 8.7 result below. Counts are
@@ -587,7 +618,7 @@ and unstaged.
 | 6     | Kafka and event-driven backend         | Complete; opt-in transport and guarded admission                            |
 | 7     | ML fraud detection                     | Complete within documented model/inference/transport scope; no live cutover |
 | 8     | Fraud review and audit management      | Complete: milestones 8.1–8.8; see completion report                         |
-| 9     | Security hardening and DevOps          | **9.1–9.3 complete; 9.4–9.7 planned**                                       |
+| 9     | Security hardening and DevOps          | **9.1–9.4 complete; 9.5–9.7 planned**                                       |
 | 10    | Deployment and project finalization    | Planned; feasibility and approvals remain required                          |
 
 Eight of ten phases are complete (phase count, not effort estimate). Completion does not
@@ -595,7 +626,7 @@ authorize live activation, policy seeding, fake approvals or production deployme
 
 ## Verified architecture and dependencies
 
-- Implemented code lives in backend/, frontend/ and ml/; ai-service/ provides internal Python inference with FastAPI health/readiness, independently pinned artifact verification and fail-closed prediction. Offline training uses MLflow; runtime inference does not. infrastructure/, root tests/ and .github/workflows/ remain empty scaffolding without implemented deployment or CI workflows. Empty scaffolds may be absent from a fresh clone. Root docs/ contains event-driven architecture and operating guides. The backend event/ layer contains delivery snapshots, strict request/terminal/result validation and Kafka adapters; it connects to the opt-in Python scorer in disposable verified environments; live activation remains disabled.
+- Implemented code lives in backend/, frontend/ and ml/; ai-service/ provides internal Python inference with FastAPI health/readiness, independently pinned artifact verification and fail-closed prediction. Offline training uses MLflow; runtime inference does not. infrastructure/ now holds container verification/examples, and .github/workflows/ implements gated component CI/image publication. Root tests/ remains unused scaffolding; no live deployment is implemented. Root docs/ contains event-driven architecture and operating guides. The backend event/ layer contains delivery snapshots, strict request/terminal/result validation and Kafka adapters; it connects to the opt-in Python scorer in disposable verified environments; live activation remains disabled.
 - Backend: Java 21 target, Spring Boot 4.2.0, Maven wrapper distribution 3.10.3, Spring Security/JWT, Spring Data JPA, Flyway and PostgreSQL 17. Compose supplies PostgreSQL and a pinned Kafka 4.4.0 KRaft broker. Spring Boot manages Spring Kafka 4.2.0/Kafka clients 4.4.0; Testcontainers is 2.0.5. See [Kafka setup](docs/kafka-local-setup.md). Existing packages are controller, service, repository, entity, dto/request, dto/response, mapper, security, config, exception and enums, plus the event transport layer. Continue package-by-layer and manual DTO mappers.
 - Resolved frontend baseline: React 19.3.1, TypeScript 6.0.3, Vite 8.4.4, MUI/Icons 9.6.0, React Router 7.18.7, Axios 1.22.0, TanStack Query 5.108.7, React Hook Form 7.93.0, Zod 4.6.7 and lossless-json 4.3.4. Preferred Node is 24.21.0. Test tools include Vitest 5.1.2, React Testing Library 16.3.3, Playwright 1.66.0 and axe 4.14.1. Manifests/lockfile remain authoritative when versions change.
 - Flyway V1 creates users, V2 creates bank_accounts, and V3 creates payments, ledger_accounts, ledger_journals, ledger_entries and outbox_events, with zero-balance ledger backfill. V4 adds stream sequencing, frozen terminal envelopes/bytes/hashes, fenced relay state and a sanitized diagnostic outbox. V5 adds fraud policies, workflows, assessments, typed request links and a guarded one-way DB cutover control. It does not activate async mode or seed any default approval. V6 adds a transactional inbox, immutable first-result bindings, durable retry tasks and Kafka-origin sanitized diagnostics. V7 adds immutable redrive audit and fenced replay metadata without changing event content or first-ack history. V8 adds immutable balance snapshots and v2 threshold/domain gates. V9 adds canonical fraud reviews/audits with safe pending-only backfill. V10 adds audit-linked durable execution intents and human authority gates without rewriting ML evidence. Applied V1–V10 are immutable; future changes use forward migrations.
@@ -789,7 +820,7 @@ The agreed flow at the Phase 6 checkpoint was: PENDING plus request event atomic
 ## Later phases
 
 - Phases 7 and 8 are complete within their documented educational/model/transport/review scope; live activation is not approved. See [Phase 7 evidence](docs/phase-7-integration-review.md) and [Phase 8 completion](docs/phase-8-completion.md).
-- **Phase 9 — 9.1–9.3 complete; 9.4–9.7 planned:** security review, implemented session revocation/refresh, planned rate limiting, secure admin provisioning, CI/CD and operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
+- **Phase 9 — 9.1–9.4 complete; 9.5–9.7 planned:** security review, implemented session revocation/refresh, planned rate limiting, secure admin provisioning, CI/CD and operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
 - Phase 10: deployment feasibility (CSC Rahti resources/services require verification), deployment, smoke tests, diagrams, portfolio documentation and demonstration.
 
 ## Technical debt and limitations
