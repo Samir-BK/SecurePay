@@ -24,6 +24,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "bank_accounts")
 public class BankAccount {
 

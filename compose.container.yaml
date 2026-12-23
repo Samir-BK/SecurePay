@@ -1,0 +1,110 @@
+# Explicit isolated local container stack; base Compose remains development-compatible.
+# Use a NEW project/volume. This overlay is not a production TLS/ACL deployment.
+services:
+  postgres:
+    container_name: !reset null
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/financial_admin_password
+      DB_NAME: ${DB_NAME:-securepay_db}
+      DB_USERNAME: securepay_runtime
+      DB_MIGRATION_USERNAME: securepay_migrator
+    secrets:
+      [
+        financial_admin_password,
+        financial_runtime_password,
+        financial_migration_password,
+      ]
+    volumes:
+      - ./backend/docker/initialize-financial.sql:/docker-entrypoint-initdb.d/10-financial.sql:ro
+      - ./backend/scripts/provision-database.sql:/opt/securepay/provision-database.sql:ro
+    networks: [financial]
+    ports: !override ["127.0.0.1:${APP_POSTGRES_PORT:-15434}:5432"]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+  kafka:
+    ports: !override ["127.0.0.1:${APP_KAFKA_HOST_PORT:-19092}:9092"]
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,HOST://localhost:${APP_KAFKA_HOST_PORT:-19092}
+  migrate:
+    image: ${BACKEND_IMAGE:-securepay-backend:local}
+    build: ./backend
+    command: [migrate]
+    network_mode: service:postgres
+    environment:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-securepay_db}
+      DB_USERNAME: securepay_runtime
+      DB_MIGRATION_USERNAME: securepay_migrator
+      DB_MIGRATION_PASSWORD_FILE: /run/secrets/financial_migration_password
+    secrets: [financial_migration_password]
+    depends_on:
+      postgres: { condition: service_healthy }
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck: { disable: true }
+    restart: "no"
+  backend:
+    image: ${BACKEND_IMAGE:-securepay-backend:local}
+    build: ./backend
+    environment:
+      SPRING_PROFILES_ACTIVE: container-local
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-securepay_db}
+      DB_USERNAME: securepay_runtime
+      DB_PASSWORD_FILE: /run/secrets/financial_runtime_password
+      JWT_SECRET_FILE: /run/secrets/jwt_signing_secret
+      AUTH_COOKIE_SECURE: "false"
+      AUTH_ALLOWED_ORIGINS: http://localhost:${APP_HTTP_PORT:-8081},http://127.0.0.1:${APP_HTTP_PORT:-8081}
+      TRANSFER_ASYNC_ENABLED: "false"
+      SECUREPAY_KAFKA_ENABLED: "false"
+      OUTBOX_PUBLISHER_ENABLED: "false"
+      FRAUD_CONSUMER_ENABLED: "false"
+    secrets: [financial_runtime_password, jwt_signing_secret]
+    networks: [default, financial]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    mem_limit: 768m
+    pids_limit: 256
+    stop_grace_period: 45s
+  frontend:
+    image: ${FRONTEND_IMAGE:-securepay-frontend:local}
+    build: ./frontend
+    ports: ["127.0.0.1:${APP_HTTP_PORT:-8081}:8080"]
+    depends_on:
+      backend: { condition: service_healthy }
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 64
+    stop_grace_period: 15s
+networks:
+  financial: { internal: true }
+secrets:
+  financial_admin_password:
+    {
+      file: "${FINANCIAL_ADMIN_PASSWORD_FILE:-./.not-configured/financial-admin-password}",
+    }
+  financial_runtime_password:
+    {
+      file: "${FINANCIAL_RUNTIME_PASSWORD_FILE:-./.not-configured/financial-runtime-password}",
+    }
+  financial_migration_password:
+    {
+      file: "${FINANCIAL_MIGRATION_PASSWORD_FILE:-./.not-configured/financial-migration-password}",
+    }
+  jwt_signing_secret:
+    { file: "${JWT_SIGNING_SECRET_FILE:-./.not-configured/jwt-signing-secret}" }

@@ -10,21 +10,29 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
 @Configuration(proxyBeanMethods = false)
-@Profile("deployment")
+@Profile({"deployment", "container-local"})
 public class DeploymentSecurityConfig {
     @Bean
     @DependsOnDatabaseInitialization
     InitializingBean deploymentSecurityGuard(Environment environment, AuthSessionProperties sessions, DataSource dataSource,
             org.springframework.boot.kafka.autoconfigure.KafkaProperties kafka) {
         return () -> {
-            validateSettings(environment, sessions);
-            if (environment.getProperty("securepay.kafka.enabled",Boolean.class,false)) {
+            boolean local = java.util.Arrays.asList(environment.getActiveProfiles()).contains("container-local");
+            if (local) validateContainerSettings(environment, sessions);
+            else validateSettings(environment, sessions);
+            if (!local && environment.getProperty("securepay.kafka.enabled",Boolean.class,false)) {
                 validateKafkaProperties(kafka.buildProducerProperties());
                 validateKafkaProperties(kafka.buildConsumerProperties());
                 validateKafkaProperties(kafka.buildAdminProperties());
             }
-            try (Connection db = dataSource.getConnection()) { validateDatabaseTls(db); validateRuntimeRole(db); }
+            try (Connection db = dataSource.getConnection()) { if (!local) validateDatabaseTls(db); validateRuntimeRole(db); }
         };
+    }
+    public static void validateContainerSettings(Environment env, AuthSessionProperties sessions) {
+        if (env.getProperty("spring.flyway.enabled",Boolean.class,true)
+                || env.getProperty("DB_MIGRATION_PASSWORD") != null || env.getProperty("DB_MIGRATION_PASSWORD_FILE") != null
+                || java.util.Arrays.asList(env.getActiveProfiles()).contains("deployment")
+                || sessions.origins().stream().anyMatch(origin -> !java.util.Set.of("localhost","127.0.0.1","[::1]").contains(java.net.URI.create(origin).getHost()))) fail();
     }
     public static void validateSettings(Environment env, AuthSessionProperties sessions) {
         if (env.getProperty("spring.flyway.enabled",Boolean.class,true) || !sessions.secureCookie()

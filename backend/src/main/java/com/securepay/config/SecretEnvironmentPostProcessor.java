@@ -11,7 +11,7 @@ public class SecretEnvironmentPostProcessor implements EnvironmentPostProcessor,
     @Override public int getOrder() { return Ordered.LOWEST_PRECEDENCE; }
     @Override public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         // Reject deployment migration authority before datasource/Flyway auto-configuration can run.
-        if (java.util.Arrays.asList(environment.getActiveProfiles()).contains("deployment")
+        if (java.util.Arrays.stream(environment.getActiveProfiles()).anyMatch(profile -> profile.equals("deployment") || profile.equals("container-local"))
                 && (environment.getProperty("spring.flyway.enabled",Boolean.class,true)
                     || environment.getProperty("DB_MIGRATION_PASSWORD") != null
                     || environment.getProperty("DB_MIGRATION_PASSWORD_FILE") != null))

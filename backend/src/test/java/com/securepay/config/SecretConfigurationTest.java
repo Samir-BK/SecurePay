@@ -106,4 +106,19 @@ class SecretConfigurationTest {
         assertTrue(com.securepay.service.ManagementCommands.databaseUrl(env).contains("sslmode=verify-full"));
     }
 
+    @Test void containerLocalRetainsOfflineMigrationAndLoopbackOnlyBoundaries() {
+        var env=new MockEnvironment().withProperty("spring.flyway.enabled","false");env.setActiveProfiles("container-local");
+        var local=new AuthSessionProperties(Duration.ofDays(7),Duration.ofDays(1),false,"http://localhost:8081");
+        assertDoesNotThrow(()->DeploymentSecurityConfig.validateContainerSettings(env,local));
+        assertThrows(IllegalStateException.class,()->DeploymentSecurityConfig.validateContainerSettings(env,sessions()));
+        env.withProperty("DB_MIGRATION_PASSWORD_FILE","/must-not-be-mounted");
+        assertThrows(IllegalStateException.class,()->DeploymentSecurityConfig.validateContainerSettings(env,local));
+        assertThrows(IllegalStateException.class,()->new SecretEnvironmentPostProcessor().postProcessEnvironment(env,new SpringApplication()));
+    }
+    @Test void containerLocalCannotOverrideTheDeploymentProfile() {
+        var env=new MockEnvironment().withProperty("spring.flyway.enabled","false");env.setActiveProfiles("deployment","container-local");
+        var local=new AuthSessionProperties(Duration.ofDays(7),Duration.ofDays(1),false,"http://localhost:8081");
+        assertThrows(IllegalStateException.class,()->DeploymentSecurityConfig.validateContainerSettings(env,local));
+    }
+
 }
