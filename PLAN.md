@@ -1,8 +1,8 @@
 # SecurePay — Development Plan
 
-## Current milestone — Phase 9.4: Docker hardening and GitHub Actions CI/CD
+## Current milestone — Phase 9.6: Monitoring, observability and final security-gate adjustment
 
-**9.1–9.4 are implemented within their recorded scope; 9.5–9.7 remain planned.**
+**9.1–9.6 are implemented within their recorded scope; 9.7 remains planned. Image publication remains subject to unreviewed/fixable findings and expiring exceptions.**
 See [security architecture](docs/security-architecture.md), [session implementation](docs/authentication-sessions.md)
 and [9.3 operations](docs/api-security-and-deployment.md).
 V11 adds durable session authority/hashed refresh credentials. Short JWTs, rotation/reuse
@@ -33,15 +33,15 @@ claims production qualification. Original Phase 8 checkpoint narratives retain t
 
 ## Finalized Phase 9 roadmap — seven milestones
 
-| Milestone | Scope                                                       | Status / acceptance criteria                                                                                                                                                                                                |
-| --------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 9.1       | Security architecture and threat modelling                  | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                      |
-| 9.2       | Authentication and session management                       | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                         |
-| 9.3       | API security, rate limits, database permissions and secrets | Implemented within local/controlled deployment scope; see focused evidence below. Admin CLI/audit, strict JSON/errors/headers, bounded budgets, runtime grants and deployment validation.                                   |
-| 9.4       | Docker hardening and GitHub Actions CI/CD                   | Implemented; multi-stage non-root images, isolated permission-aware Compose, Nginx proxy and gated versioned GHCR publication. Fresh evidence below.                                                                        |
-| 9.5       | Security scanners and supply-chain finding triage           | Planned; scanner selection, relevant dependency/image/code/IaC findings and explicit remediation/exception policy. No scanners are introduced by 9.4.                                                                       |
-| 9.6       | Observability, incident response and recovery               | Planned; safe security events/retention, bounded telemetry and tested audited intervention/paired financial-risk restore/redelivery. Preserve holds, identities, audit, monotonic budgets and zero financial discrepancies. |
-| 9.7       | Integrated security validation and Phase 9 completion       | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.        |
+| Milestone | Scope                                                       | Status / acceptance criteria                                                                                                                                                                                          |
+| --------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9.1       | Security architecture and threat modelling                  | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                |
+| 9.2       | Authentication and session management                       | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                   |
+| 9.3       | API security, rate limits, database permissions and secrets | Implemented within local/controlled deployment scope; see focused evidence below. Admin CLI/audit, strict JSON/errors/headers, bounded budgets, runtime grants and deployment validation.                             |
+| 9.4       | Docker hardening and GitHub Actions CI/CD                   | Implemented; multi-stage non-root images, isolated permission-aware Compose, Nginx proxy and gated versioned GHCR publication. Fresh evidence below.                                                                  |
+| 9.5       | Security scanners and supply-chain finding triage           | Implemented gates/Dependabot/SBOMs; local source and patched backend/frontend image scans pass. Fraud follow-up reduces blockers to 53 HIGH / zero CRITICAL on AMD64 and ARM64; hosted CodeQL/GHCR remain unverified. |
+| 9.6       | Monitoring, observability and security-gate adjustment      | Opt-in protected Prometheus/Grafana, bounded app metrics, correlation/redacted logs and reviewed expiring exceptions implemented; validation and remaining image blockers below.                                      |
+| 9.7       | Integrated security validation and Phase 9 completion       | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.  |
 
 This consolidation combines the previous API/browser scopes (old 9.3/9.4), data/service-trust
 scopes (old 9.5/9.6), and container/CI scopes (old 9.7/9.8); operations and final validation
@@ -107,6 +107,62 @@ Dependencies: 9.2 → 9.3; 9.4 informs 9.5; 9.6 qualifies operation; 9.7 validat
   restore qualification remain later scope. See [operating guide](docs/api-security-and-deployment.md).
 - Related implementation, tests and documentation are committed separately at the user's request; no push is performed.
 
+### 9.6 implementation evidence
+
+Existing Micrometer/Actuator/pipeline metrics are reused; a profile/overlay adds internal
+Prometheus and a minimal loopback/authenticated Grafana with three provisioned dashboards.
+Payment/review state gauges read committed DB aggregates; bounded Python inference/Kafka/
+recovery metrics include acknowledgment only after offset commit. Dedicated file scrape
+credentials authorize no financial API. Allowlisted JSON logs and scoped UUID correlation
+omit credentials, customer data, bodies and exception text. Async stays disabled.
+
+Exactly 53 unfixed HIGH matches per fraud architecture are reviewed, version-scoped and
+expire on 22 January 2027. CRITICAL, fixable HIGH, new/unreviewed findings cannot be excepted.
+New monitoring images are scanned and gate publication too, with no exceptions; unresolved
+fixable monitoring findings remain a release blocker. No full regression, deployment or model
+change. Operating/paired-restore/HA qualification is carried into 9.7 or later explicit work.
+See [monitoring operations and evidence](docs/monitoring-and-observability.md) and
+[per-advisory exception review](docs/security-exceptions.md). Local evidence: 50 distinct targeted backend tests, 184 Python tests and 33 infrastructure
+checks pass; protected scrape/dashboard/real-model Kafka smokes and zero-discrepancy financial
+checks pass. Native fraud scan accepts exactly 53 reviewed unfixed HIGH matches. Monitoring
+images still have 12 (Prometheus) and six (minimal Grafana) fixable HIGH matches; they are not
+excepted and block publication. Hosted/AMD64-current/full regression remain unverified.
+Earlier 9.5 results below are historical checkpoints; their empty-policy/blocker statements describe that point in time.
+
+### 9.5 focused implementation evidence
+
+CodeQL security-extended Java/JS/TS/Python, Trivy source/config/resolved Python and dual-
+architecture image gates, CycloneDX SBOMs and weekly Dependabot are configured in existing CI.
+Publication verifies and loads exact scanned archives instead of rebuilding; all validation and
+security matrices must pass. Exceptions are exact, owned, justified and expire within 90 days;
+none currently exist. Secrets always block. CI's disposable smoke now explicitly selects its
+synthetic model so a fresh checkout does not require the ignored verified artifact.
+
+Local evidence: 28 infrastructure/security policy tests and 31 targeted backend tests pass;
+Maven package and actionlint pass. Patched-container HTTP/session/financial and fraud
+readiness/fail-closed smoke passes: two balanced journals, four entries, two outbox events,
+zero discrepancies, using disposable resources and synthetic fixtures. Source/config scans find zero findings. Existing local Python
+environment has seven lower-severity findings, zero blockers. AMD64 image builds and SBOMs
+succeed: backend HIGH/CRITICAL 23→0, frontend 9→0, fraud 148→89 (87 HIGH, two CRITICAL,
+no available fixed versions). All available same-release OS fixes applied; Java patches are
+Tomcat 11.0.29, Snappy 1.1.10.9 and LZ4 1.11.4. No model or ML dependency change. Remaining
+fraud findings block publication, with no blanket exclusions or unnecessary distribution major
+upgrade. Hosted CodeQL/Dependabot/GHCR and ARM64 scans are not locally verified. No full
+regression or deployment. See [security scan evidence and release blockers](docs/security-scanning.md).
+
+### 9.5 fraud-image remediation follow-up
+
+The initial 89 HIGH/CRITICAL findings above were all Debian OS packages: five in the
+inherited Debian root layer, nine in Python's native-dependency layer and 75 last changed
+by apt upgrades (including 68 Kerberos matches). The official digest-pinned Python 3.12.16
+Trixie base removes those Kerberos OS dependencies; runtime pip is removed from both Python
+installations. Model/ML/Kafka/PostgreSQL dependency versions and trusted artifacts are unchanged.
+Both AMD64 and ARM64 build and rescan at **53 HIGH / zero CRITICAL**; release remains blocked,
+with no exceptions. 168 focused fraud tests and real-model Kafka/PostgreSQL/restart/crash
+verification pass. Six model cases match the original image on both new architectures within
+1e-12, including low-risk and review outcomes. See [package/layer inventory and remaining
+resolution work](docs/fraud-container-security.md). No full regression or async cutover.
+
 ### 9.4 focused implementation evidence
 
 - Digest-pinned multi-stage backend/frontend images and retained hardened fraud image; all use
@@ -144,7 +200,7 @@ Dependencies: 9.2 → 9.3; 9.4 informs 9.5; 9.6 qualifies operation; 9.7 validat
 [completion report](docs/phase-8-completion.md) for the architecture, V9–V10, admin
 service/API/UI, customer lifecycle, financial guarantees and technical debt. The milestone
 table there records every completed deliverable. Phase 9.1 security architecture is now
-documented above; 9.5–9.7 implementation remains planned. Phase 10 deployment is later scope.
+documented above; 9.7 implementation remains planned. Phase 10 deployment is later scope.
 
 **Final evidence: 1,522 passing tests and 26 successful reconciliation checks with zero
 discrepancies**, reused from the verified 2026-12-22 Milestone 8.7 result below. Counts are
@@ -618,7 +674,7 @@ and unstaged.
 | 6     | Kafka and event-driven backend         | Complete; opt-in transport and guarded admission                            |
 | 7     | ML fraud detection                     | Complete within documented model/inference/transport scope; no live cutover |
 | 8     | Fraud review and audit management      | Complete: milestones 8.1–8.8; see completion report                         |
-| 9     | Security hardening and DevOps          | **9.1–9.4 complete; 9.5–9.7 planned**                                       |
+| 9     | Security hardening and DevOps          | **9.1–9.6 implemented; 9.7 planned; security gates still apply**            |
 | 10    | Deployment and project finalization    | Planned; feasibility and approvals remain required                          |
 
 Eight of ten phases are complete (phase count, not effort estimate). Completion does not
@@ -820,7 +876,7 @@ The agreed flow at the Phase 6 checkpoint was: PENDING plus request event atomic
 ## Later phases
 
 - Phases 7 and 8 are complete within their documented educational/model/transport/review scope; live activation is not approved. See [Phase 7 evidence](docs/phase-7-integration-review.md) and [Phase 8 completion](docs/phase-8-completion.md).
-- **Phase 9 — 9.1–9.4 complete; 9.5–9.7 planned:** security review, implemented session revocation/refresh, planned rate limiting, secure admin provisioning, CI/CD and operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
+- **Phase 9 — 9.1–9.6 implemented; 9.7 planned; security gates still apply:** security review, implemented session revocation/refresh, implemented rate limiting, secure admin provisioning and security-gated CI/CD; remaining operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
 - Phase 10: deployment feasibility (CSC Rahti resources/services require verification), deployment, smoke tests, diagrams, portfolio documentation and demonstration.
 
 ## Technical debt and limitations
