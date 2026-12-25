@@ -7,8 +7,10 @@ backend fraud policy, seed approvals, start MLflow or create financial payments.
 
 ## Image and topology
 
-`ai-service/Dockerfile` uses Python 3.12.12 slim Bookworm pinned by manifest digest,
-a wheel-only dependency stage and the existing exact runtime requirements. The final
+`ai-service/Dockerfile` uses Python 3.12.16 slim Trixie pinned by manifest digest,
+a wheel-only dependency stage and the existing exact runtime requirements. Runtime pip is
+removed after installation; update dependencies by rebuilding, not installing in a live container.
+See [9.5 image findings and compatibility evidence](fraud-container-security.md). The final
 image contains only the virtual environment and application packages: no tests,
 notebooks, datasets, model binaries, MLflow, credentials or build toolchain. UID/GID
 10001 executes Uvicorn, one process/consumer per container. The allowlist
