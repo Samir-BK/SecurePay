@@ -4,9 +4,9 @@ Verification date: **25 December 2026**, branch `feature/security-devops`, base 
 plus the uncommitted 9.7 changes. SecurePay is a simulated educational project; nothing here
 certifies it for production use.
 
-**Status:** milestones 9.1–9.7 are implemented and validated **locally**. Hosted GitHub Actions,
-CodeQL and GHCR publication have never run for this branch, so Phase 9 is not release-complete
-until they pass.
+**Status:** milestones 9.1–9.7 are implemented and validated **locally**. Hosted GitHub Actions
+has run but does not yet pass, and GHCR publication is unverified, so Phase 9 is not
+release-complete. See [first hosted results](#first-hosted-results).
 
 ## Delivered
 
@@ -75,11 +75,26 @@ No exception was added and no gate was relaxed.
 
 ## Open before release
 
-1. **Hosted CI and CodeQL have not run.** CodeQL has no local result and may report findings.
+1. **Hosted CI is not green.** CodeQL cannot run while code scanning is unavailable on the private
+   repository, so it has produced no accepted result and may report findings once it does.
 2. **GHCR publication is unverified.** It only happens on a push to `main`.
 3. **ARM64 backend, frontend and fraud images were not rescanned** in 9.7; CI scans them.
 4. **Fraud exceptions expire 22 January 2027.** After that, scans and publication fail until
    the 53 findings are fixed or reviewed again.
+
+## First hosted results
+
+Pull request 6, commit `98acd9e`. Backend, frontend, fraud service, offline ML, all three
+application image scans and the Grafana scan passed. Failures:
+
+| Job | Cause | Response |
+| --- | --- | --- |
+| Containers, Prometheus scan | Runner disk full during source builds | Free unused toolchains first |
+| Source security | Maven Central returned 429 to Trivy | Populate the Maven cache first |
+| CodeQL (three languages) | Code scanning not enabled on a private repository | Maintainer decision |
+
+The two workflow fixes are not verified until a hosted run passes. An earlier run on `47586ee`
+had already failed in the backend, monitoring, source security and CodeQL jobs.
 
 ## Deployment prerequisites (Phase 10)
 
