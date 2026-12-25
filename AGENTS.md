@@ -5,7 +5,7 @@
 SecurePay is an educational, simulated payment processing platform and full-stack portfolio
 project. It does not process real money or connect to real banks. Prioritize correctness,
 security, maintainability and demonstrable engineering depth. Phases 1–8 are complete within
-their documented scope; Phase 9 — Security Hardening and DevOps is in progress: 9.1–9.6 are implemented within recorded scope; 9.7 remains planned. Publication remains gated by unreviewed/fixable findings and expiring exceptions.
+their documented scope; Phase 9 — Security Hardening and DevOps: 9.1–9.7 are implemented and validated locally; hosted CI, CodeQL and GHCR publication are unverified (see [Phase 9 completion](docs/phase-9-completion.md)). Publication remains gated by unreviewed/fixable findings and expiring exceptions.
 The implemented pipeline includes trusted-model Python inference/Kafka/durable risk storage,
 fraud-gated backend execution and authenticated admin review/audit API/UI with safe customer
 lifecycle projection. Asynchronous admission remains disabled by default. No live cutover,
@@ -176,7 +176,7 @@ images receive none. No fixable/critical advisory can inherit these exceptions. 
 
 ## Phase 9.6 observability
 
-Use only the opt-in monitoring overlay on a new project. Keep Prometheus internal, Grafana
+Use only the opt-in monitoring overlay on a new project. Prometheus and the Grafana datasource plugin are rebuilt from pinned source; only the `prometheus` plugin ID may load unsigned (maintainer-approved in 9.7). Do not widen that allow-list. Keep Prometheus internal, Grafana
 loopback/authenticated and metrics file credentials independent of user JWTs. Fixed-vocabulary
 metrics must never carry IDs/money/model probabilities; review approval is not completion.
 Preserve allowlisted JSON logs and context cleanup; no raw messages, stacks, bodies, SQL values

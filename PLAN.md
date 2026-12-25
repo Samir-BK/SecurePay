@@ -1,8 +1,14 @@
 # SecurePay — Development Plan
 
-## Current milestone — Phase 9.6: Monitoring, observability and final security-gate adjustment
+## Current milestone — Phase 9.7: Final regression and Phase 9 finalization
 
-**9.1–9.6 are implemented within their recorded scope; 9.7 remains planned. Image publication remains subject to unreviewed/fixable findings and expiring exceptions.**
+**9.1–9.7 are implemented and validated locally (25 December 2026); hosted CI, CodeQL and GHCR
+publication are unverified.** 1,605 tests pass (Java 736, React 391, fraud 334, ML 26, HTTP 6,
+browser 112), plus 34 infrastructure checks, with zero reconciliation mismatches. Monitoring
+images are rebuilt from pinned source and pass the gate; one unsigned Grafana plugin is an
+approved trade-off. Fraud exceptions expire 22 January 2027. See
+[Phase 9 completion](docs/phase-9-completion.md). Next: commit, pull request, hosted CI.
+
 See [security architecture](docs/security-architecture.md), [session implementation](docs/authentication-sessions.md)
 and [9.3 operations](docs/api-security-and-deployment.md).
 V11 adds durable session authority/hashed refresh credentials. Short JWTs, rotation/reuse
@@ -41,7 +47,7 @@ claims production qualification. Original Phase 8 checkpoint narratives retain t
 | 9.4       | Docker hardening and GitHub Actions CI/CD                   | Implemented; multi-stage non-root images, isolated permission-aware Compose, Nginx proxy and gated versioned GHCR publication. Fresh evidence below.                                                                  |
 | 9.5       | Security scanners and supply-chain finding triage           | Implemented gates/Dependabot/SBOMs; local source and patched backend/frontend image scans pass. Fraud follow-up reduces blockers to 53 HIGH / zero CRITICAL on AMD64 and ARM64; hosted CodeQL/GHCR remain unverified. |
 | 9.6       | Monitoring, observability and security-gate adjustment      | Opt-in protected Prometheus/Grafana, bounded app metrics, correlation/redacted logs and reviewed expiring exceptions implemented; validation and remaining image blockers below.                                      |
-| 9.7       | Integrated security validation and Phase 9 completion       | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.  |
+| 9.7       | Integrated security validation and Phase 9 completion       | Validated locally: full regression, reconciliation and image gates; hosted CI/CodeQL/GHCR pending. See [report](docs/phase-9-completion.md). |
 
 This consolidation combines the previous API/browser scopes (old 9.3/9.4), data/service-trust
 scopes (old 9.5/9.6), and container/CI scopes (old 9.7/9.8); operations and final validation
@@ -200,7 +206,7 @@ resolution work](docs/fraud-container-security.md). No full regression or async 
 [completion report](docs/phase-8-completion.md) for the architecture, V9–V10, admin
 service/API/UI, customer lifecycle, financial guarantees and technical debt. The milestone
 table there records every completed deliverable. Phase 9.1 security architecture is now
-documented above; 9.7 implementation remains planned. Phase 10 deployment is later scope.
+documented above; 9.7 is recorded above. Phase 10 deployment is later scope.
 
 **Final evidence: 1,522 passing tests and 26 successful reconciliation checks with zero
 discrepancies**, reused from the verified 2026-12-22 Milestone 8.7 result below. Counts are
@@ -674,7 +680,7 @@ and unstaged.
 | 6     | Kafka and event-driven backend         | Complete; opt-in transport and guarded admission                            |
 | 7     | ML fraud detection                     | Complete within documented model/inference/transport scope; no live cutover |
 | 8     | Fraud review and audit management      | Complete: milestones 8.1–8.8; see completion report                         |
-| 9     | Security hardening and DevOps          | **9.1–9.6 implemented; 9.7 planned; security gates still apply**            |
+| 9     | Security hardening and DevOps          | **9.1–9.7 validated locally; hosted CI pending**                           |
 | 10    | Deployment and project finalization    | Planned; feasibility and approvals remain required                          |
 
 Eight of ten phases are complete (phase count, not effort estimate). Completion does not
@@ -876,7 +882,7 @@ The agreed flow at the Phase 6 checkpoint was: PENDING plus request event atomic
 ## Later phases
 
 - Phases 7 and 8 are complete within their documented educational/model/transport/review scope; live activation is not approved. See [Phase 7 evidence](docs/phase-7-integration-review.md) and [Phase 8 completion](docs/phase-8-completion.md).
-- **Phase 9 — 9.1–9.6 implemented; 9.7 planned; security gates still apply:** security review, implemented session revocation/refresh, implemented rate limiting, secure admin provisioning and security-gated CI/CD; remaining operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
+- **Phase 9 — 9.1–9.7 validated locally; hosted CI pending:** security review, implemented session revocation/refresh, implemented rate limiting, secure admin provisioning and security-gated CI/CD; remaining operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
 - Phase 10: deployment feasibility (CSC Rahti resources/services require verification), deployment, smoke tests, diagrams, portfolio documentation and demonstration.
 
 ## Technical debt and limitations

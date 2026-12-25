@@ -39,7 +39,7 @@ GRAFANA_PORT=3000
 From the root:
 
 ```sh
-docker compose --env-file .env.container -p securepay-monitor-demo -f compose.yaml -f compose.container.yaml -f compose.monitoring.yaml --profile monitoring build backend frontend grafana
+docker compose --env-file .env.container -p securepay-monitor-demo -f compose.yaml -f compose.container.yaml -f compose.monitoring.yaml --profile monitoring build backend frontend prometheus grafana
 docker compose --env-file .env.container -p securepay-monitor-demo -f compose.yaml -f compose.container.yaml -f compose.monitoring.yaml --profile monitoring up -d --wait frontend prometheus grafana
 ```
 
@@ -48,8 +48,9 @@ Grafana binds **127.0.0.1:3000**, has anonymous access/signup disabled, and uses
 are provisioned read-only under the SecurePay folder. No production statistics are fabricated.
 Only the Prometheus datasource is supported: the minimal Grafana image applies Alpine
 security updates and removes unused bundled cloud, SQL and tracing datasource binaries.
-It does not change Grafana source or suppress scanner findings. Default plugin downloads
-are disabled. Existing app/DB ports and services remain unchanged.
+The Prometheus datasource binary is rebuilt from pinned upstream source with a patched Go
+toolchain, so compose allows that one unsigned plugin ID (see the 9.7 decision below).
+Default plugin downloads are disabled. Existing app/DB ports and services remain unchanged.
 
 Prometheus has no host port, uses an internal monitoring network, stores at most seven days/
 512 MB in its project volume, and has admin mutation/lifecycle APIs disabled by default.
@@ -131,7 +132,7 @@ always block, regardless of exception selectors. Scope/architecture/version/seve
 require new review; expiry is not auto-extended.
 
 CI publication now additionally depends on `monitoring-security`: both architectures of the
-pinned Prometheus image and actually built minimal Grafana image are scanned. These images
+actually built Prometheus and minimal Grafana images are scanned. These images
 receive **no exceptions**. Local scans identified fixable Go dependencies in monitoring release
 images; publication must remain blocked until reviewed upstream patched builds are selected.
 The minimal Grafana build applies available OS fixes and removes unused vulnerable plugin
@@ -182,29 +183,33 @@ TLS/HA/load and paired financial-risk restore remain unverified/deferred to expl
   the UI/standalone-test ingress bridge was separated from the internal scrape network. The
   final smoke verifies these confirmed integration fixes; no development stack was modified.
 
-### Unexcepted monitoring image release blockers
+### Monitoring image remediation — 9.7, 25 December 2026
 
-The selected pinned maintained patch branches are Prometheus **v3.13.7** and Grafana
-**13.3.4**. Initial newer-minor images v3.17.0/13.4.1 were also scanned; they did not clear
-required Go/plugin advisories. Minimal Grafana applies all available Alpine patches and
-removes unused datasource binaries, reducing its selected upstream image's 93 HIGH matches
-(13 OS plus 80 plugin matches) to **6 HIGH** in the required Prometheus plugin. Prometheus
-has **12 HIGH** package/advisory matches across its server and promtool. Neither image has
-CRITICAL findings in the local ARM64 reports. No monitoring exception is authorized.
+The 9.6 images had 12 (Prometheus) and 6 (Grafana datasource) fixable HIGH matches, all in Go
+binaries. Newer upstream releases (Prometheus 3.17.0, Grafana 13.4.1) still carried fixable
+findings on that date, so both are now built from pinned source commits with Go 1.27.5:
 
-| Image/component               | Affected package/version                    | Available upstream fix reported by Trivy | Required action                                                                                                 |
-| ----------------------------- | ------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Prometheus server/promtool    | Go stdlib 1.26.11                           | 1.26.12 / 1.27.5                         | Select an official maintained image rebuilt with the patched toolchain and re-scan.                             |
-| Prometheus server/promtool    | golang.org/x/net 0.62.0                     | 0.64.0                                   | Select a release containing the fixed module; source-library fix availability is not an OS apk/apt update.      |
-| Prometheus server/promtool    | github.com/go-openapi/swag/yamlutils 0.26.0 | 0.27.1                                   | Wait for/select a maintained patched release and verify both architectures.                                     |
-| Grafana Prometheus datasource | Go stdlib 1.27.3                            | 1.26.12 / 1.27.5                         | Consume a rebuilt supported signed/bundled plugin/image; do not allow unsigned custom plugins to bypass this.   |
-| Grafana Prometheus datasource | golang.org/x/net 0.63.0                     | 0.64.0                                   | Update through a supported plugin/image release, preserving Grafana source integrity and rechecking dashboards. |
+| Image      | Source kept at                                   | Module changes                               |
+| ---------- | ------------------------------------------------ | -------------------------------------------- |
+| Prometheus | 3.13.7 (`8d4afb1d`) on distroless static         | x/net 0.64.0, go-openapi/swag/yamlutils 0.27.1 |
+| Grafana    | 13.3.4; datasource plugin 13.3.2 (`6448787d`)    | x/net 0.64.0                                 |
 
-Prometheus advisories are CVE-2026-85280 (yamlutils) and CVE-2026-97044/97048/97049/97053
-(Go/x-net). The required Grafana plugin reports CVE-2026-97044/97048/97049/97050/97053.
-Counts above are package/advisory matches, not unique vulnerabilities. Current exact
-advisory/package findings are retained by the local/CI sanitized summaries;
-monitoring-security fails intentionally. Do not fork whole upstream applications, disable
-checks, except fixable Go dependencies, or misrepresent installed packages as patched. These
-are **release blockers**, even though the isolated loopback smoke passes. Upstream image
-refresh, hosted CI/CodeQL and final 9.7 regression remain necessary before release.
+All four images (two components, AMD64 and ARM64) pass the gate with no HIGH or CRITICAL
+findings and no exceptions.
+
+**Trade-off, approved by the maintainer on 25 December 2026.** This replaces the 9.6 rule
+against unsigned plugins. A rebuilt binary cannot carry Grafana's signature, so the signature
+manifest is removed and `GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS=prometheus` allows exactly
+that ID. Integrity now rests on the pinned source commit, Go module checksums, the pinned base
+digests, a read-only root filesystem and the image gate, not on Grafana's signature. A
+contract test rejects widening the allow-list.
+
+Other consequences:
+
+- The Prometheus web UI is not embedded. Grafana uses the HTTP API; Prometheus has no host port.
+- `-buildvcs=false` avoids a source-build pseudo-version that the scanner matched against
+  CVE-2026-42154, which is fixed in releases older than 3.13.7.
+- Neither rebuilt image is published to GHCR; a deployment that wants monitoring builds them.
+- Return to official signed images once they pass the gate: restore the pinned `image:` and
+  signature checking, and delete the build stages. Dependabot does not update the pinned
+  source commits or `go get` versions, so check these when rebuilding.

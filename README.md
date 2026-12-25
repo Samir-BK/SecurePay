@@ -2,7 +2,7 @@
 
 SecurePay is an educational, simulated financial platform. **Phases 1–8 are complete
 within their documented scope**, including ML fraud assessment and administrator fraud
-review/audit management. **Phase 9 — Security Hardening and DevOps is in progress (9.1–9.6).** It does not
+review/audit management. **Phase 9 — Security Hardening and DevOps is implemented and validated locally (9.1–9.7); hosted CI verification is pending** ([report](docs/phase-9-completion.md)). It does not
 process real funds or connect to a real bank. Asynchronous admission stays disabled by
 default; completion is not approval for live activation. See [Phase 8 completion](docs/phase-8-completion.md).
 
@@ -392,6 +392,7 @@ for final counts, performance/accessibility evidence, branch review and limitati
 
 ## Documentation and technical debt
 
+- [Phase 9 completion, regression results and deployment prerequisites](docs/phase-9-completion.md)
 - [Phase 8 completion, validation and Phase 9 handoff](docs/phase-8-completion.md)
 - [Review architecture and migrations](docs/fraud-review-architecture.md)
 - [Review decisions and recovery](docs/fraud-review-decisions.md)
@@ -455,10 +456,11 @@ confirmed fixes, operational limits and remaining debt. Reproduce isolated verif
 `python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser`; never target
 development data or treat test policies as live approval.
 
-**Phase 9 is in progress:** 9.1–9.6 implement the threat model, sessions, API/role/secret
-controls, hardened images and gated CI/image publication. Remaining
-transport/operating qualification and final combined regression are later milestones;
-no live deployment/cutover is authorized.
+**Phase 9 is validated locally:** 9.1–9.7 cover the threat model, sessions, API/role/secret
+controls, hardened images, gated CI/image publication, monitoring and a full regression of
+1,605 tests plus 34 infrastructure checks on 25 December 2026. Hosted CI, CodeQL and GHCR
+publication are not yet verified, and no live deployment or cutover is authorized. See
+[Phase 9 completion](docs/phase-9-completion.md).
 
 ## Phase 9.2 authentication and session management
 
