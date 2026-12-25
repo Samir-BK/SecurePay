@@ -205,3 +205,20 @@ or MLflow is included; approved read-only model/metadata pins remain mandatory. 
 endpoint with readiness 503 on missing configuration is intentional fail-closed behavior.
 See [container/CI operations](../docs/containers-and-ci.md). Existing local profiles and
 asynchronous-admission defaults are unchanged.
+
+## Phase 9.5 runtime image security
+
+The image now uses official digest-pinned Python 3.12.16 slim Trixie with unchanged ML,
+Kafka and PostgreSQL requirements. Pip is build-only; both runtime installations omit it.
+AMD64/ARM64 builds, verified-model compatibility and isolated Kafka/recovery checks pass.
+Current scans have zero CRITICAL and 53 HIGH OS findings on each architecture; publication
+remains blocked without exceptions. See the [full package/layer inventory and next steps](../docs/fraud-container-security.md).
+
+## Phase 9.6 internal observability
+
+`FRAUD_METRICS_ENABLED=true` adds authenticated GET `/metrics` and requires
+`METRICS_SCRAPE_TOKEN_FILE`; default health-only routing is retained otherwise. The token grants
+no prediction/financial access. Prometheus instrumentation has fixed outcome/phase labels,
+process and latency metrics, no amounts/IDs/probabilities. JSON logs are allowlisted and Kafka
+payment correlation is scoped/restored. See [monitoring setup and privacy](../docs/monitoring-and-observability.md)
+and [temporary package exceptions](../docs/security-exceptions.md); async admission remains off.
