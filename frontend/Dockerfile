@@ -8,7 +8,7 @@ COPY . .
 ENV VITE_API_BASE_URL=/api
 RUN npm run build
 
-FROM nginx/nginx-unprivileged:1.30-alpine@sha256:b21a4fb0c5ab736b3f6f6f268d1b99880a1e5b3d45bab58791280ec317aaa25d AS runtime
+FROM nginx/nginx-unprivileged:1.31-alpine@sha256:7ed6972cf804e680256d3dabe6e60e74eb47ea5ca385e9bb82e49d534cc9d6c5 AS runtime
 USER root
 RUN apk upgrade --no-cache
 COPY docker/nginx.conf /etc/nginx/nginx.conf
