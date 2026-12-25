@@ -2,7 +2,7 @@
 
 SecurePay is an educational, simulated financial platform. **Phases 1–8 are complete
 within their documented scope**, including ML fraud assessment and administrator fraud
-review/audit management. **Phase 9 — Security Hardening and DevOps is in progress (9.1–9.4).** It does not
+review/audit management. **Phase 9 — Security Hardening and DevOps is in progress (9.1–9.6).** It does not
 process real funds or connect to a real bank. Asynchronous admission stays disabled by
 default; completion is not approval for live activation. See [Phase 8 completion](docs/phase-8-completion.md).
 
@@ -455,8 +455,8 @@ confirmed fixes, operational limits and remaining debt. Reproduce isolated verif
 `python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser`; never target
 development data or treat test policies as live approval.
 
-**Phase 9 is in progress:** 9.1–9.4 implement the threat model, sessions, API/role/secret
-controls, hardened images and gated CI/image publication. Security scanners, remaining
+**Phase 9 is in progress:** 9.1–9.6 implement the threat model, sessions, API/role/secret
+controls, hardened images and gated CI/image publication. Remaining
 transport/operating qualification and final combined regression are later milestones;
 no live deployment/cutover is authorized.
 
@@ -491,4 +491,25 @@ Compose behavior and development data remain unchanged. See [container setup and
 
 GitHub Actions validates Java, React, Python, offline ML and containers in parallel. Successful
 trusted main pushes may publish versioned amd64/arm64 images to GHCR; PRs do not receive
-publishing authority. No Rahti deployment or 9.5 scanners are added; async admission stays off.
+publishing authority. No Rahti deployment is added; async admission stays off. Security scanning now gates publication (see below).
+
+## Automated security checks (9.5)
+
+CI includes CodeQL for Java, TypeScript/JavaScript and Python; checksum-pinned Trivy scans
+source dependencies/secrets, configuration and both architectures of each deployable image.
+Dependabot proposes weekly updates. CycloneDX SBOMs and sanitized findings accompany the
+exact scanned archives; publication cannot rebuild past the gates. HIGH/CRITICAL findings
+(including unfixed findings) block unless covered by a reviewed, exact, expiring exception;
+secrets always block. Current fraud-image scans report 53 HIGH and zero CRITICAL findings on both architectures;
+these are now covered only by [reviewed 30-day exceptions](docs/security-exceptions.md). See the [remediation and package inventory](docs/fraud-container-security.md). Hosted checks
+and GHCR delivery remain unverified locally. See [policy, local evidence and commands](docs/security-scanning.md).
+
+## Monitoring and observability (9.6)
+
+An opt-in [monitoring overlay](docs/monitoring-and-observability.md) adds internal Prometheus,
+a minimal authenticated loopback Grafana and three provisioned dashboards for performance,
+payments and fraud. Dedicated file-backed scrape credentials grant no financial API access.
+Metrics use bounded labels and aggregate committed states; allowlisted structured logs correlate
+HTTP/payment/Kafka work without customer data or credentials. Async remains disabled.
+The gate rejects CRITICAL, fixable HIGH and unreviewed findings. Fraud OS exceptions expire
+22 January 2027; monitoring image findings receive no exceptions and can still block publication.
