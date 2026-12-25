@@ -5,7 +5,7 @@
 SecurePay is an educational, simulated payment processing platform and full-stack portfolio
 project. It does not process real money or connect to real banks. Prioritize correctness,
 security, maintainability and demonstrable engineering depth. Phases 1–8 are complete within
-their documented scope; Phase 9 — Security Hardening and DevOps is in progress: 9.1–9.4 are implemented within recorded scope; 9.5–9.7 remain planned.
+their documented scope; Phase 9 — Security Hardening and DevOps is in progress: 9.1–9.6 are implemented within recorded scope; 9.7 remains planned. Publication remains gated by unreviewed/fixable findings and expiring exceptions.
 The implemented pipeline includes trusted-model Python inference/Kafka/durable risk storage,
 fraud-gated backend execution and authenticated admin review/audit API/UI with safe customer
 lifecycle projection. Asynchronous admission remains disabled by default. No live cutover,
@@ -161,5 +161,25 @@ verified model artifacts or MLflow. Use approved read-only fraud model pins; CI 
 readiness fixtures never authorize async posting. Keep API proxy paths/cookies/CSRF intact.
 GHCR write authority belongs only to the gated non-fork main-push job after every CI job passes;
 PR/manual builds are read-only. Pin action SHAs/base digests and preserve amd64/arm64 support.
-Rahti deployment, 9.5 scanners and full Phase 9 regression are separate work. See
+Rahti deployment and full Phase 9 regression are separate work. See
 [container/CI guide](docs/containers-and-ci.md).
+
+## Phase 9.5 security gates
+
+See [scanning policy](docs/security-scanning.md). Preserve CodeQL, Trivy and required CI gates;
+publish only exact scanned archives after all checks. CRITICAL, fixable HIGH and all secrets
+always block. Unfixed HIGH exceptions must be exact, owned, justified, time-bounded and reviewed.
+Never add blanket ignores or upload raw secret-bearing reports. Dependabot updates require
+review; preserve the verified model's serialization stack. Fraud-image Debian findings have
+[reviewed exact exceptions](docs/security-exceptions.md) expiring 22 January 2027; new monitoring
+images receive none. No fixable/critical advisory can inherit these exceptions. Hosted checks are not equivalent to local static validation.
+
+## Phase 9.6 observability
+
+Use only the opt-in monitoring overlay on a new project. Keep Prometheus internal, Grafana
+loopback/authenticated and metrics file credentials independent of user JWTs. Fixed-vocabulary
+metrics must never carry IDs/money/model probabilities; review approval is not completion.
+Preserve allowlisted JSON logs and context cleanup; no raw messages, stacks, bodies, SQL values
+or credentials. Exception prerequisites must pass the container footprint verifier; any new
+locale, privileged capability, SQLite input or artifact trust change requires renewed review.
+See [operations](docs/monitoring-and-observability.md). No default async activation is authorized.
