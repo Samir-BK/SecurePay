@@ -36,7 +36,7 @@ public class MonitoringSecurityConfig {
             expected=("Bearer "+token).getBytes(StandardCharsets.US_ASCII);
         } catch(Exception invalid) { throw new IllegalStateException("Monitoring credential file is invalid"); }
         return http.securityMatcher("/actuator/prometheus")
-            .csrf(c -> c.disable()).requestCache(c -> c.disable())
+            .requestCache(c -> c.disable())
             .sessionManagement(c -> c.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(c -> c.anyRequest().permitAll())
             .addFilterBefore(new OncePerRequestFilter() {
