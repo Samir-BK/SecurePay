@@ -50,8 +50,8 @@ public class SecurityConfig {
         CorsConfiguration cors=new CorsConfiguration();
         cors.setAllowedOrigins(List.copyOf(properties.origins()));cors.setAllowCredentials(true);
         cors.setAllowedMethods(List.of("GET","POST","OPTIONS"));
-        cors.setAllowedHeaders(List.of("Authorization","Content-Type","X-CSRF-TOKEN","X-Session-Id","Idempotency-Key"));
-        cors.setExposedHeaders(List.of("Location","Idempotent-Replay","Retry-After"));
+        cors.setAllowedHeaders(List.of("Authorization","Content-Type","X-CSRF-TOKEN","X-Session-Id","Idempotency-Key","X-Correlation-ID"));
+        cors.setExposedHeaders(List.of("Location","Idempotent-Replay","Retry-After","X-Correlation-ID"));
         UrlBasedCorsConfigurationSource corsSource=new UrlBasedCorsConfigurationSource();
         corsSource.registerCorsConfiguration("/api/**",cors);
 
