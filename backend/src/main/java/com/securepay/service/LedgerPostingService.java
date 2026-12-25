@@ -94,6 +94,14 @@ public class LedgerPostingService {
     }
 
     private PaymentResponse post(UUID actorId, UUID paymentId, PaymentType type) {
+        try(var correlation=PaymentLogContext.open(paymentId)) {
+            org.slf4j.LoggerFactory.getLogger(LedgerPostingService.class).atInfo()
+                .addKeyValue("operation","payment_posting_attempt").log("Evaluating payment posting");
+            return postCorrelated(actorId,paymentId,type);
+        }
+    }
+
+    private PaymentResponse postCorrelated(UUID actorId, UUID paymentId, PaymentType type) {
         // Global hierarchy: payment -> users in PostgreSQL UUID order -> bank accounts in UUID order.
         Payment payment = payments.findByIdForUpdate(paymentId).orElseThrow(PaymentNotFoundException::new);
         if (!payment.getInitiatedBy().getId().equals(actorId) || payment.getType() != type) {
