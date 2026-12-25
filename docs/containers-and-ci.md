@@ -2,7 +2,7 @@
 
 This milestone supplies buildable backend/frontend/fraud images, an isolated local Compose
 application stack and CI with gated GHCR publication. It does not deploy to Rahti, enable
-asynchronous admission, retrain/promote the verified model or add 9.5 security scanners.
+asynchronous admission, retrain/promote the verified model or qualify deployment. The later [9.5 security gates](security-scanning.md) extend this workflow.
 Production-oriented images are not a claim that the local plaintext overlay qualifies a
 production deployment. Existing development volumes, credentials and ports are not converted.
 
@@ -12,7 +12,7 @@ production deployment. Existing development volumes, credentials and ports are n
 | ------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `backend/`    | Java 21 JDK, existing Maven wrapper, cached public dependencies, tests handled separately by CI | Digest-pinned Temurin 21 Alpine JRE, UID/GID 10001, exec Java entrypoint, public minimal health probe          |
 | `frontend/`   | Node 24.21.0 / npm ci / existing typechecked Vite production build                              | Digest-pinned maintained `nginx/nginx-unprivileged` Alpine image, UID/GID 101, no Node/development server      |
-| `ai-service/` | Existing pinned Python 3.12.12 binary-wheel venv, now also pip check                            | Existing non-root UID/GID 10001 slim runtime, readiness health check, one worker and bounded graceful shutdown |
+| `ai-service/` | Python 3.12.16 Trixie binary-wheel venv, pip check during build; runtime pip removed            | Existing non-root UID/GID 10001 slim runtime, readiness health check, one worker and bounded graceful shutdown |
 
 Base digests are multi-architecture manifests. Java/static asset build stages use the native
 build platform; runtime stages select the target architecture. Python dependency stages select
@@ -115,18 +115,19 @@ never a runtime seed/policy, production model retrain or fraud approval path.
 All external actions are pinned to full commit SHAs resolved from their official repositories;
 checkout never persists credentials. Global GITHUB_TOKEN authority is contents:read. There
 is no pull_request_target execution, deployment credential, PAT or model-secret dependency.
-Only the publish job has packages:write, and it requires successful completion of **all five**
-validation jobs plus a non-fork push to refs/heads/main. Feature/PR/manual runs cannot publish
+Only the publish job has packages:write, and it requires successful completion of **all nine**
+validation/security job groups plus a non-fork push to refs/heads/main. Feature/PR/manual runs cannot publish
 under this workflow. Main publication is not cancelled by subsequent pushes. Maintainers
 must protect main/review workflow changes and confirm repository/org GHCR package policy.
 
 Publication creates `ghcr.io/<lowercase-owner>/<lowercase-repository>-backend`, `-frontend`
-and `-fraud`, with source `sha-<full-commit>` and `build-<run-number>` tags and source/revision
-labels. It publishes both amd64/arm64 only after validation; trusted-main component scopes
-hold build cache exports. PR container checks neither authenticate to GHCR nor export into
-those scopes. Prefer the resulting image digest for an immutable deployment selection; reruns
-can replace tags. This is CI plus image delivery, not continuous live deployment. No workflow
-has been triggered or registry image pushed from this local implementation milestone.
+and `-fraud`. Milestone 9.5 now gates all six architecture-specific images with Trivy and
+CycloneDX SBOMs, then publishes those exact hash-bound archives without rebuilding. Tags are
+`sha-<commit>` and `build-<run>-<attempt>` manifests plus architecture-specific variants.
+CodeQL/source/resolved Python gates must also pass; no PR job authenticates to GHCR. Prefer
+verified manifest digests for deployment. SBOMs are CI artifacts, not signed registry
+attestations. See [policy and unresolved release blockers](security-scanning.md). No registry
+publication or hosted workflow run is claimed from local validation.
 
 ## Validation and confirmed fix
 
@@ -171,3 +172,15 @@ main-branch workflow/operations. Local image and workflow evidence does not esta
 References: [Docker Compose merging](https://docs.docker.com/reference/compose-file/merge/),
 [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use),
 [maintained unprivileged Nginx image](https://hub.docker.com/r/nginx/nginx-unprivileged).
+
+The [9.5 fraud-image follow-up](fraud-container-security.md) updates the Python base and
+verifies both architectures against the trusted model. There are no CRITICAL findings, but
+53 unfixed HIGH findings still gate publication. Runtime installers are absent; dependency
+changes require an image rebuild. Existing model verification and async defaults remain intact.
+
+## Optional monitoring overlay
+
+[9.6 operations](monitoring-and-observability.md) adds the internal Prometheus and minimal
+Grafana overlay without changing the existing base stack. Its image-security matrix also
+gates publication. Existing fraud HIGH findings now require the exact, expiring reviewed
+policy; CRITICAL/fixable HIGH are never excepted. Earlier validation counts are historical.
