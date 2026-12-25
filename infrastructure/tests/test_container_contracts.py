@@ -1,4 +1,4 @@
-"""Offline guardrails for trusted publication and runtime boundaries; no deployment/scanners."""
+"""Offline guardrails for trusted publication and runtime boundaries; no deployment."""
 from pathlib import Path
 import re
 import unittest
@@ -21,16 +21,27 @@ class ContainerContracts(unittest.TestCase):
         self.assertNotIn('pull_request_target', events)
         publish = workflow['jobs']['publish']
         self.assertEqual(publish['if'], "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.fork == false")
-        self.assertEqual(set(publish['needs']), {'backend','frontend','fraud','offline-ml','containers'})
+        self.assertEqual(set(publish['needs']), {'backend','frontend','fraud','offline-ml','containers','source-security','codeql','image-security','monitoring-security'})
         self.assertEqual(publish['permissions'], {'contents':'read','packages':'write'})
         for name,job in workflow['jobs'].items():
             if name != 'publish':
                 self.assertNotIn('packages', job.get('permissions', {}))
                 self.assertNotIn('secrets.', str(job))
-        push = next(step for step in publish['steps'] if step.get('uses','').startswith('docker/build-push-action@'))
-        self.assertEqual(push['with']['platforms'], 'linux/amd64,linux/arm64')
-        self.assertIn(':sha-${{ github.sha }}', push['with']['tags'])
-        self.assertNotIn(':latest', push['with']['tags'])
+        steps = str(publish['steps'])
+        self.assertNotIn('build-push-action', steps)
+        self.assertIn('scan.py verify', steps)
+        self.assertIn('scan.py publish', steps)
+        self.assertIn('actions/download-artifact@', steps)
+        self.assertEqual(workflow['jobs']['codeql']['permissions'], {'contents':'read','security-events':'write','actions':'read'})
+    def test_dependency_updates_cover_all_deployable_and_validation_ecosystems(self):
+        data=yaml.safe_load((ROOT/'.github/dependabot.yml').read_text())
+        actual={(row['package-ecosystem'],row['directory']) for row in data['updates']}
+        expected={('maven','/backend'),('npm','/frontend'),('github-actions','/')}
+        expected.update(('pip',directory) for directory in ('/ai-service','/ml','/infrastructure'))
+        expected.add(('docker','/infrastructure/monitoring/grafana'))
+        expected.update(('docker',directory) for directory in ('/backend','/frontend','/ai-service'))
+        self.assertEqual(actual,expected)
+        self.assertTrue(all(row['schedule']['interval']=='weekly' for row in data['updates']))
     def test_dockerfiles_have_pinned_multistage_nonroot_health_boundaries(self):
         for component in ('backend','frontend','ai-service'):
             text = (ROOT / component / 'Dockerfile').read_text()
