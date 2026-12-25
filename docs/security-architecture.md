@@ -160,7 +160,7 @@ training/model-management/public prediction endpoints absent.
 | G3      | G/D: repository has no production ingress/frontend deployment security-header policy; exact credentialed auth CORS is implemented in 9.2; production CSP/HTML headers remain unqualified.                                            | Spring Security defaults still apply to API responses; absence of custom code does not prove all headers are missing or CORS is permissive. Production HTML/TLS/proxy behavior remains unverified.                                                       | P1 / 9.3, 9.5.                                                                |
 | U1      | 9.3 redacts LoginRequest/RegisterRequest/AuthResponse string representations and disables sensitive request/SQL-bind logging.                                                                                                        | No observed credential leak was asserted. Operator/framework logs and audit free-text retention still need qualification.                                                                                                                                | 9.6 operating evidence remains.                                               |
 | U2      | 9.3 maps the normalized-email unique-insert race to the existing safe 409 contract and adds a concurrent HTTP regression test.                                                                                                       | Uniqueness remains in PostgreSQL; email-existence privacy policy is unchanged.                                                                                                                                                                           | Focused fix verified; broader abuse/privacy policy remains operating scope.   |
-| U3      | U/D: no current vulnerability advisory/SCA/SAST/container scan or deployed TLS/privilege/backup audit was run; CI component validation/image publication is now implemented; 9.5 scanners remain planned.                            | No specific CVE, SQL injection, XSS, SSRF, broken authorization or exposed secret is newly asserted. Pinned dependencies/base image and safe parsers are positive controls, not vulnerability clearance.                                                 | P1 / 9.5; assurance in 9.7.                                                   |
+| U3      | U/D: local 9.5 advisory/container scans and patch remediation are recorded; CI scanner gates are implemented. Hosted CodeQL, deployed TLS/privilege/backup audits remain unverified.                                                 | 9.5 identifies package advisories, including unresolved fraud-image release blockers; no application exploit is asserted. Pinned dependencies and safe parsers are controls, not vulnerability clearance.                                                | P1 / 9.5; assurance in 9.7.                                                   |
 | G4      | G: original financial intent payload recovery remains process-local; authentication sessions are now durable; only boolean intent markers survive reload; offset history can shift and account creation has no idempotency contract. | Availability/support debt; not evidence of duplicate financial posting. Preserve replacement blocking and original-key semantics while deciding future UX/contracts.                                                                                     | P2 / 9.3, 9.6; no new financial feature authorized.                           |
 | D2      | D: single local broker/volumes and privileged operator/model-promotion trust; no production HA/restore qualification.                                                                                                                | Authorized admin abuse, scorer compromise, model error/drift and schema-owner tampering remain residual risks. Synthetic-model scores are not real-banking assurances.                                                                                   | P0 before deployment acceptance; 9.4–9.7.                                     |
 
@@ -274,15 +274,15 @@ The roadmap is consolidated to seven milestones by the 9.2 implementation reques
 Owners remain maintainer/backend/frontend for 9.2/9.3, data/event/platform for 9.4/9.5,
 and operations/security for 9.6/9.7. The SEC/threat requirements above remain authoritative.
 
-| Milestone | Scope                                                       | Status / acceptance criteria                                                                                                                                                                                                |
-| --------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 9.1       | Security architecture and threat modelling                  | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                      |
-| 9.2       | Authentication and session management                       | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                         |
-| 9.3       | API security, rate limits, database permissions and secrets | Implemented within the controlled/local scope; [9.3 guide](api-security-and-deployment.md) records bounded budgets, strict requests/errors/headers, management CLI, V12 audit, runtime grants and startup validation.       |
-| 9.4       | Docker hardening and GitHub Actions CI/CD                   | Implemented within recorded local/image/workflow scope; production TLS/ACL/deployment is not qualified.                                                                                                                     |
-| 9.5       | Security scanners and finding triage                        | Planned; no scanners are added in 9.4. Preserve data/service-trust release gates during later operating/final qualification.                                                                                                |
-| 9.6       | Observability, incident response and recovery               | Planned; safe security events/retention, bounded telemetry and tested audited intervention/paired financial-risk restore/redelivery. Preserve holds, identities, audit, monotonic budgets and zero financial discrepancies. |
-| 9.7       | Integrated security validation and Phase 9 completion       | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.        |
+| Milestone | Scope                                                       | Status / acceptance criteria                                                                                                                                                                                          |
+| --------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9.1       | Security architecture and threat modelling                  | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                |
+| 9.2       | Authentication and session management                       | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                   |
+| 9.3       | API security, rate limits, database permissions and secrets | Implemented within the controlled/local scope; [9.3 guide](api-security-and-deployment.md) records bounded budgets, strict requests/errors/headers, management CLI, V12 audit, runtime grants and startup validation. |
+| 9.4       | Docker hardening and GitHub Actions CI/CD                   | Implemented within recorded local/image/workflow scope; production TLS/ACL/deployment is not qualified.                                                                                                               |
+| 9.5       | Security scanners and finding triage                        | Implemented source/image/CodeQL gates, SBOMs and Dependabot; 53 unfixed HIGH fraud findings have exact temporary 9.6 exceptions; monitoring fixable HIGH and hosted qualification remain open.                        |
+| 9.6       | Monitoring, observability and security-gate adjustment      | Implemented protected scrape/UI, bounded metrics, redacted correlation and reviewed temporary fraud exceptions. Fixable monitoring findings still block. Operating/paired-restore qualification remains later work.   |
+| 9.7       | Integrated security validation and Phase 9 completion       | Planned; applicable ASVS evidence, complete backend/frontend/HTTP/browser/Python/ML regression and reconciliation, recorded manual gaps and time-limited exceptions. Phase 10 deployment requires separate approval.  |
 
 Standards mappings: 9.2 covers applicable ASVS V6/V7/V8 and API2; 9.3 covers V2/V3/V6/V8/
 V16 and API1–6/9; 9.4 covers V12/V13 and API8/10; 9.5 covers V12/V13/V15/V16 and API7–10;
@@ -375,3 +375,25 @@ replaces strict deployment transport checks. An ORM column-grant mismatch was co
 fixed with DynamicUpdate; no account-status privileges or financial gates were relaxed.
 The current requested roadmap is 9.4 Docker/CI, 9.5 scanners, 9.6 operating qualification and
 9.7 final regression; earlier data/service-trust release requirements remain outstanding.
+
+## 9.5 implementation delta
+
+[Automated scans](security-scanning.md) add CodeQL security-extended, Trivy source/dependency/
+configuration/image checks, resolved Python inventories, CycloneDX SBOMs and Dependabot.
+HIGH/CRITICAL and secret findings block exact-archive publication, including unfixed findings.
+No exceptions currently exist. Patch-level Java and same-release OS fixes clear backend and
+frontend image blockers. The [fraud-image follow-up](fraud-container-security.md) reduces its
+89 HIGH/CRITICAL findings to 53 HIGH and zero CRITICAL on AMD64/ARM64; the remaining findings
+still block release and are not proof of an exploitable application path. Hosted CodeQL and repository
+rules/permissions require GitHub verification. No deployment, full regression, model change or
+asynchronous activation is authorized by this milestone. Original threat-model evidence above
+retains its historical inspection date; current scanning results are linked separately.
+
+## 9.6 monitoring and gate delta
+
+[Internal metrics and redacted correlation logs](monitoring-and-observability.md) use separate
+file-backed machine credentials, bounded labels and no financial/customer/model detail.
+The [16-advisory review](security-exceptions.md) permits only exact unfixed HIGH fraud package
+matches for 30 days; CRITICAL, fixable HIGH and all unreviewed findings still block. Monitoring
+image scans are required and receive no exception. Operational/restore/HA and hosted GitHub
+qualification remain open; no activation/deployment is authorized by dashboards or passing metrics.
