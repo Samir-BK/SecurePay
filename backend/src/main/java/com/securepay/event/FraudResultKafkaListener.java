@@ -12,7 +12,7 @@ public final class FraudResultKafkaListener {
             containerFactory="fraudResultKafkaListenerContainerFactory",
             autoStartup="${securepay.fraud.consumer.listener-auto-startup:true}")
     public void receive(ConsumerRecord<String,byte[]> record,Acknowledgment acknowledgment) {
-        try {
+        try (var correlation=com.securepay.service.PaymentLogContext.fromKey(record.key())) {
             results.handle(record); // Returns only after a committed effect, receipt+job, or sanitized quarantine.
             acknowledgment.acknowledge();
         } catch(RuntimeException unavailable) {

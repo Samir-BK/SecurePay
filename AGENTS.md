@@ -5,7 +5,7 @@
 SecurePay is an educational, simulated payment processing platform and full-stack portfolio
 project. It does not process real money or connect to real banks. Prioritize correctness,
 security, maintainability and demonstrable engineering depth. Phases 1–8 are complete within
-their documented scope; Phase 9 — Security Hardening and DevOps is next, not started.
+their documented scope; Phase 9 — Security Hardening and DevOps: 9.1–9.7 are implemented and validated locally; hosted CI, CodeQL and GHCR publication are unverified (see [Phase 9 completion](docs/phase-9-completion.md)). Publication remains gated by unreviewed/fixable findings and expiring exceptions.
 The implemented pipeline includes trusted-model Python inference/Kafka/durable risk storage,
 fraud-gated backend execution and authenticated admin review/audit API/UI with safe customer
 lifecycle projection. Asynchronous admission remains disabled by default. No live cutover,
@@ -18,7 +18,7 @@ and [PLAN.md](PLAN.md) for scope, historical validation and remaining debt.
 - `backend/`: Java 21, Spring Boot, Maven, Spring Security/JWT, Spring Data JPA, Flyway and PostgreSQL. Read `backend/pom.xml` and Maven wrapper configuration for authoritative versions.
 - `frontend/`: React, TypeScript, Vite, MUI/Emotion/icons, TanStack Query, Axios, React Router, React Hook Form, Zod and lossless-json. Exact resolved versions are in `frontend/package-lock.json`; the preferred Node version is in `frontend/.nvmrc`.
 - Actual documentation/tests live in `README.md`, `backend/docs/`, `docs/event-driven-architecture.md`, `docs/kafka-local-setup.md`, `docs/outbox-publisher.md`, `docs/asynchronous-transfer-foundation.md`, `docs/fraud-result-consumer.md`, `docs/event-pipeline-operations.md`, `docs/phase-6-completion.md`, `backend/docs/event-driven-financial-integrity-review.md`, `frontend/README.md`, `frontend/docs/`, `backend/src/test/`, colocated frontend tests, `frontend/src/integration/` and `frontend/e2e/`. `frontend/scripts/` contains the isolated full-stack runner and bundle measurement. `compose.yaml` supplies PostgreSQL 17 and a pinned local Kafka 4.4.0 KRaft broker; the backend Kafka foundation is opt-in and does not change payment execution.
-- `ml/` contains the offline notebook-based training pipeline; `ai-service/` contains internal trusted-model inference, health/readiness and strict v2 event schemas. Opt-in Kafka consumer/producer/processor integration lives in `ai-service/app/kafka/`; transport defaults off; 7.9.3 adds a separate risk PostgreSQL store, bounded retries, safe DLQ and audited intervention. `infrastructure/`, root `tests/` and `.github/workflows/` remain empty scaffolding without deployment/CI implementation; empty scaffolds may be absent from a fresh clone. The opt-in Compose `fraud` profile provides a non-root internal runtime, separate persistent risk database and a one-shot migrator with external file secrets and read-only pinned model mounts; see [container operations](docs/fraud-container-operations.md). This local container foundation does not enable Java async admission or qualify a production deployment.
+- `ml/` contains the offline notebook-based training pipeline; `ai-service/` contains internal trusted-model inference, health/readiness and strict v2 event schemas. Opt-in Kafka consumer/producer/processor integration lives in `ai-service/app/kafka/`; transport defaults off; 7.9.3 adds a separate risk PostgreSQL store, bounded retries, safe DLQ and audited intervention. `infrastructure/` now contains container examples/verification and `.github/workflows/` implements gated component CI/image publication. Root `tests/` remains unused scaffolding; no live deployment is implemented. The opt-in Compose `fraud` profile provides a non-root internal runtime, separate persistent risk database and a one-shot migrator with external file secrets and read-only pinned model mounts; see [container operations](docs/fraud-container-operations.md). This local container foundation does not enable Java async admission or qualify a production deployment.
 - Use package-by-layer in `com.securepay`: controller, service, repository, entity, dto (request/response), mapper, security, config, exception and enums. The `event/` layer now contains immutable delivery snapshots, strict request/terminal/result validation and a Kafka sending adapter. Keep financial execution in services; request/result contracts and opt-in ingestion are implemented. Retain the JDBC metadata repositories and caller-joining ledger core; never fake a JWT for background work. Do not reorganize into package-by-feature.
 - Controllers handle HTTP contracts; services own business logic and transactions; repositories handle persistence. Use explicit DTOs and manual mappers. Do not expose entities directly.
 - Frontend layers are api, assets, components, config, context, hooks, layouts, pages, routes, schemas, theme, types and utils. Reuse these conventions.
@@ -32,7 +32,7 @@ and [PLAN.md](PLAN.md) for scope, historical validation and remaining debt.
 - Acceptance commits a durable PENDING intent independently using REQUIRES_NEW. Default synchronous mode creates no request event; async mode atomically creates the workflow, assessment snapshot and PaymentRequested.v2 outbox event with immutable pre-execution balances. Posting/rejection occurs in a separate transaction. Completed posting atomically updates balances, journal/entries, payment status and its outbox event; durable rejection changes status and records an event without a financial journal.
 - Preserve deterministic posting locks: payment, then shared user rows in PostgreSQL UUID order, then account rows in UUID order. Transfer acceptance also orders shared account locks before foreign-key checks. Keep bounded deadlock/serialization retries, optimistic versions, ownership checks and database constraints.
 - Preserve actor/payment-type-scoped idempotency, canonical request fingerprints and original keys/payloads on retries. Conflicting reuse must not post money. Never silently retry an uncertain payment with a new key. Account creation has no backend idempotency contract; do not assume exactly-once creation after a lost response.
-- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8/V9/V10. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
+- Do not edit applied Flyway migrations V1/V2/V3/V4/V5/V6/V7/V8/V9/V10/V11/V12. Add forward migrations with upgrade and regression tests when schema evolution is explicitly authorized.
 
 - V8 captures both account balances under ordered shared locks in the acceptance transaction. New v2 requests/results retain existing topic names with explicit schema versions; missing v1 snapshots never default to zero or authorize new posting. LOW_RISK requires an eligible TRANSFER snapshot (`amount <= sender_balance`) and a score strictly below the matched policy threshold; equality requires review. See [current contracts](docs/payment-fraud-event-contracts.md).
 
@@ -127,3 +127,59 @@ browser project cases. These are recorded evidence, not tests to claim rerun dur
 work. Keep runtime code, configuration, migrations and trusted model/notebooks untouched
 for documentation finalization. Manual screen-reader/device and production HA/load/restore
 qualification remain incomplete. Phase 9 scope requires a separate implementation request.
+
+## Phase 9.2 authentication/session authority
+
+V11 adds JDBC session/digest persistence. Require JWT `sid` plus current DB session and
+user eligibility on bearer requests. Refresh rotates under a session lock; spent-token reuse
+commits family revocation before 401. Preserve HttpOnly/Secure/Strict cookies, CSRF/Origin
+checks and exact credentialed CORS. Keep access JWTs in memory, serialize auth cookie changes,
+and never automatically retry financial POSTs. Same-session renewal must retain actor/revision;
+real switches must fence responses and clear private caches. Unconfirmed logout blocks cookie
+restoration. See [session contracts](docs/authentication-sessions.md). Preserve V1–V11; schema
+changes are forward-only. Phase 9 focused checks are separate from its final full regression.
+
+## Phase 9.3 API and deployment security
+
+Preserve process-local bounded auth/peer/actor rate limits, JSON 429 Retry-After, strict JSON
+and body/parser limits. Socket peers are authoritative; never trust arbitrary forwarded IPs.
+Security filters return safe DTOs, not decoder/parser/SQL details. Management commands are
+explicit offline modes; do not expose admin provisioning over HTTP. V12 provisioning evidence
+is append-only and separate from original assessment-correlated review audit. Preserve
+runtime-grants.sql column lock privileges, all ledger/fraud gates and immutable history.
+The deployment profile requires offline migrations, a restricted runtime role, protected
+file/env secrets and verified transport configuration. Never mount migration passwords into
+runtime or apply bootstrap/ownership changes to development data. See [9.3 operations](docs/api-security-and-deployment.md).
+
+## Phase 9.4 containers and CI
+
+Use the explicit new-project compose.container.yaml overlay for image smoke tests; never
+reset/re-own development volumes. container-local is loopback-only, still checks runtime
+privileges and cannot override deployment TLS. Preserve DynamicUpdate bank writes so ORM
+posting respects narrow column grants and optimistic locking. No image may bake credentials,
+verified model artifacts or MLflow. Use approved read-only fraud model pins; CI synthetic
+readiness fixtures never authorize async posting. Keep API proxy paths/cookies/CSRF intact.
+GHCR write authority belongs only to the gated non-fork main-push job after every CI job passes;
+PR/manual builds are read-only. Pin action SHAs/base digests and preserve amd64/arm64 support.
+Rahti deployment and full Phase 9 regression are separate work. See
+[container/CI guide](docs/containers-and-ci.md).
+
+## Phase 9.5 security gates
+
+See [scanning policy](docs/security-scanning.md). Preserve CodeQL, Trivy and required CI gates;
+publish only exact scanned archives after all checks. CRITICAL, fixable HIGH and all secrets
+always block. Unfixed HIGH exceptions must be exact, owned, justified, time-bounded and reviewed.
+Never add blanket ignores or upload raw secret-bearing reports. Dependabot updates require
+review; preserve the verified model's serialization stack. Fraud-image Debian findings have
+[reviewed exact exceptions](docs/security-exceptions.md) expiring 22 January 2027; new monitoring
+images receive none. No fixable/critical advisory can inherit these exceptions. Hosted checks are not equivalent to local static validation.
+
+## Phase 9.6 observability
+
+Use only the opt-in monitoring overlay on a new project. Prometheus and the Grafana datasource plugin are rebuilt from pinned source; only the `prometheus` plugin ID may load unsigned (maintainer-approved in 9.7). Do not widen that allow-list. Keep Prometheus internal, Grafana
+loopback/authenticated and metrics file credentials independent of user JWTs. Fixed-vocabulary
+metrics must never carry IDs/money/model probabilities; review approval is not completion.
+Preserve allowlisted JSON logs and context cleanup; no raw messages, stacks, bodies, SQL values
+or credentials. Exception prerequisites must pass the container footprint verifier; any new
+locale, privileged capability, SQLite input or artifact trust change requires renewed review.
+See [operations](docs/monitoring-and-observability.md). No default async activation is authorized.

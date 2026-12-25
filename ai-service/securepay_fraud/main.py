@@ -3,8 +3,8 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import logging
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
 from app.kafka.config import KafkaSettings
 from app.kafka.consumer import KafkaWorker
 from app.kafka.processor import AssessmentProcessor
@@ -17,6 +17,8 @@ from .errors import FailureCode, FraudServiceError
 from .model_loader import load_trusted_model
 from .predictor import Predictor
 from .schemas import HealthResponse, TransferFeatures
+
+from app import observability as obs
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,7 @@ def build_kafka_worker(kafka: KafkaSettings, predictor: Predictor, model: Settin
 
 def create_app(settings: Settings | None = None, kafka_settings: KafkaSettings | None = None) -> FastAPI:
     state = RuntimeState()
+    metrics_access=obs.MetricsAccess()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -81,6 +84,25 @@ def create_app(settings: Settings | None = None, kafka_settings: KafkaSettings |
     application = FastAPI(title="SecurePay fraud inference foundation", lifespan=lifespan,
                           docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
     application.state.runtime = state
+
+    @application.middleware("http")
+    async def correlation(request,call_next):
+        identifier=obs.correlation(request.headers.get("X-Correlation-ID")) or str(obs.uuid4())
+        token=obs.CORRELATION.set(identifier)
+        try:
+            response=await call_next(request)
+            response.headers["X-Correlation-ID"]=identifier
+            return response
+        finally:obs.CORRELATION.reset(token)
+
+    if metrics_access.enabled:
+        @application.get("/metrics",include_in_schema=False)
+        def metrics(request: Request):
+            if not metrics_access.authorized(request.headers.get("Authorization")):
+                return Response(status_code=401,headers={"WWW-Authenticate":"Bearer","Cache-Control":"no-store"})
+            obs.READY.set(int(state.ready))
+            obs.KAFKA_READY.set(int(state.worker is not None and state.worker.ready))
+            return Response(obs.generate_latest(obs.REGISTRY),headers={"Content-Type":"text/plain; version=0.0.4; charset=utf-8","Cache-Control":"no-store"})
 
     @application.get("/health", response_model=HealthResponse)
     def health():

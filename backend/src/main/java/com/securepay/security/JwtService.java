@@ -29,9 +29,9 @@ public class JwtService {
             @Value("${securepay.jwt.issuer}") String issuer,
             @Value("${securepay.jwt.audience}") String audience) {
 
-        if (expirationSeconds <= 0) {
+        if (expirationSeconds <= 0 || expirationSeconds > 900) {
             throw new IllegalArgumentException(
-                    "JWT expiration must be positive"
+                    "JWT expiration must be between 1 and 900 seconds"
             );
         }
 
@@ -41,7 +41,14 @@ public class JwtService {
         this.audience = audience;
     }
 
-    public String generateToken(UserResponse user) {
+    public String generateToken(UserResponse user, UUID sessionId) {
+        return generateToken(user, sessionId, expirationSeconds);
+    }
+
+    public String generateToken(UserResponse user, UUID sessionId, long lifetime) {
+        if (sessionId == null || lifetime <= 0 || lifetime > expirationSeconds) {
+            throw new IllegalArgumentException("Invalid session token lifetime");
+        }
 
         Instant now = Instant.now();
 
@@ -50,9 +57,10 @@ public class JwtService {
                 .subject(user.id().toString())
                 .audience(List.of(audience))
                 .issuedAt(now)
-                .expiresAt(now.plusSeconds(expirationSeconds))
+                .expiresAt(now.plusSeconds(lifetime))
                 .id(UUID.randomUUID().toString())
                 .claim("role", user.role().name())
+                .claim("sid", sessionId.toString())
                 .build();
 
         JwsHeader header = JwsHeader

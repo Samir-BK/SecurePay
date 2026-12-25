@@ -216,3 +216,10 @@ The model is not validated for real banking. Runtime scoring also needs an appro
 versioned way to obtain balance features: the existing PaymentRequested contract does
 not include these balance values. No event contract, policy catalog, backend behavior or
 asynchronous-admission setting is changed by this offline pipeline.
+
+## Offline CI validation — Phase 9.4
+
+`requirements-ci.txt` pins the lean, verified Python 3.12 stack for synthetic pipeline tests;
+CI runs pytest without downloading PaySim, executing notebooks, replacing verified artifacts
+or promoting a production model. The notebook/development requirements remain unchanged.
+See [CI and image-delivery boundaries](../docs/containers-and-ci.md).

@@ -126,7 +126,9 @@ class AsyncTransferIntegrationTest {
     private com.securepay.dto.response.PaymentResponse accept(String amount,String key) {
         activate(); return transfers.transfer(sender.getId(),source,destination,new BigDecimal(amount),key);
     }
-    private String token(User user) { return jwt.generateToken(UserMapper.toResponse(users.findById(user.getId()).orElseThrow())); }
+    @Autowired private com.securepay.service.AuthSessionService authSessions;
+    private String sessionToken(User user) { return authSessions.login(UserMapper.toResponse(user),null).auth().accessToken(); }
+    private String token(User user) { return sessionToken(users.findById(user.getId()).orElseThrow()); }
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request(String key,String amount) {
         return post("/api/payments/transfers").header("Authorization","Bearer "+token(sender))
                 .header("Idempotency-Key",key).contentType(MediaType.APPLICATION_JSON)
@@ -175,8 +177,10 @@ class AsyncTransferIntegrationTest {
             mock.addHeader("Authorization","Bearer "+token(recipient));
             return mock;
         })).andExpect(status().isNotFound());
+        // The session must exist before suspension; suspended users cannot open one.
+        var beforeSuspension = request("same","1.00");
         jdbc.update("UPDATE users SET status='SUSPENDED' WHERE id=?",sender.getId());
-        mvc.perform(request("same","1.00")).andExpect(status().isUnauthorized());
+        mvc.perform(beforeSuspension).andExpect(status().isUnauthorized());
         assertThat(workflows.count()).isEqualTo(1);
         balances("100.00","0.00");
     }

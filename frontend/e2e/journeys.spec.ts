@@ -321,9 +321,13 @@ test('session expiry clears private views and reload preserves only a conservati
   await page.clock.install()
   await page.goto('/auth/login')
   await login(page, alice)
+  await page.route('**/api/auth/refresh', (route) =>
+    route.fulfill({ status: 401, contentType: 'application/json', body: '{}' }),
+  )
   await page.clock.fastForward(61000)
   await expect(page.getByText('Your session expired. Please sign in again.')).toBeVisible()
   await expect(page.getByText('€3.00', { exact: true })).toHaveCount(0)
+  await page.unroute('**/api/auth/refresh')
   await page.clock.setSystemTime(new Date())
   await login(page, alice)
   await reviewTransfer(page, alice, bob.accountId, '1.00')
@@ -331,7 +335,7 @@ test('session expiry clears private views and reload preserves only a conservati
   await page.getByRole('button', { name: 'Confirm transfer', exact: true }).click()
   await expect(page.getByText(/Money may already have moved/)).toBeVisible()
   await page.reload()
-  await login(page, alice)
+  await expect(page.getByRole('button', { name: 'My profile' })).toBeVisible()
   await go(page, '/transfers')
   await expect(page.getByText(/earlier transfer is unresolved/)).toBeVisible()
   expect(

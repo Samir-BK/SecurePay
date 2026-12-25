@@ -11,7 +11,18 @@ import com.securepay.dto.request.LoginRequest;
 import com.securepay.dto.request.RegisterRequest;
 import com.securepay.dto.response.AuthResponse;
 import com.securepay.dto.response.UserResponse;
-import com.securepay.security.JwtService;
+import com.securepay.service.AuthSessionService;
+import com.securepay.config.AuthSessionProperties;
+import com.securepay.exception.AuthSessionException;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.security.web.csrf.CsrfToken;
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.Duration;
+import java.util.UUID;
 import com.securepay.service.AuthService;
 
 import jakarta.validation.Valid;
@@ -21,14 +32,17 @@ import jakarta.validation.Valid;
 public class AuthController {
 
     private final AuthService authService;
-    private final JwtService jwtService;
+    private final AuthSessionService sessions;
+    private final AuthSessionProperties properties;
+    public static final String REFRESH_COOKIE="securepay_refresh";
+    public record CsrfResponse(String token) {}
 
     public AuthController(
             AuthService authService,
-            JwtService jwtService) {
+            AuthSessionService sessions,AuthSessionProperties properties) {
 
         this.authService = authService;
-        this.jwtService = jwtService;
+        this.sessions=sessions;this.properties=properties;
     }
 
     @PostMapping("/register")
@@ -42,21 +56,44 @@ public class AuthController {
                 .body(user);
     }
 
-    @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(
-            @Valid @RequestBody LoginRequest request) {
+    @GetMapping("/csrf")
+    public ResponseEntity<CsrfResponse> csrf(CsrfToken token) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new CsrfResponse(token.getToken()));
+    }
 
-        UserResponse user = authService.authenticate(request);
+    @PostMapping(value="/login",consumes="application/json")
+    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request,HttpServletRequest http) {
+        UserResponse user=authService.authenticate(request);
+        var issued=sessions.login(user,cookie(http));
+        return response(issued);
+    }
 
-        String accessToken = jwtService.generateToken(user);
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponse> refresh(HttpServletRequest request,
+            @RequestHeader(value="X-Session-Id",required=false) UUID expectedSession) {
+        return response(sessions.refresh(cookie(request),expectedSession));
+    }
 
-        AuthResponse response = new AuthResponse(
-                accessToken,
-                "Bearer",
-                jwtService.getExpirationSeconds(),
-                user
-        );
-
-        return ResponseEntity.ok(response);
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(HttpServletRequest request,
+            @RequestHeader(value="X-Session-Id",required=false) UUID expectedSession) {
+        sessions.logout(cookie(request),expectedSession);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore())
+            .header(HttpHeaders.SET_COOKIE,refreshCookie("",0).toString()).build();
+    }
+    private ResponseEntity<AuthResponse> response(AuthSessionService.Issued issued) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .header(HttpHeaders.SET_COOKIE,refreshCookie(issued.refreshToken(),issued.maxAge()).toString()).body(issued.auth());
+    }
+    private ResponseCookie refreshCookie(String value,long seconds) {
+        return ResponseCookie.from(REFRESH_COOKIE,value).httpOnly(true).secure(properties.secureCookie())
+            .sameSite("Strict").path("/api/auth").maxAge(Duration.ofSeconds(seconds)).build();
+    }
+    private String cookie(HttpServletRequest request) {
+        String value=null;
+        if(request.getCookies()!=null) for(var cookie:request.getCookies()) if(cookie.getName().equals(REFRESH_COOKIE)) {
+            if(value!=null) throw new AuthSessionException();value=cookie.getValue();
+        }
+        return value;
     }
 }

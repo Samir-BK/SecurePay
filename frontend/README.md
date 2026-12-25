@@ -155,30 +155,20 @@ server. The normal dev server binds loopback port 5173 with strict port selectio
 
 ## Authentication, authorization and session lifecycle
 
-- Public registration/login use a separate Axios client. Login validates the DTO, then
-  verifies `/users/me`: identity/role must agree and the user must be ACTIVE.
-- JWTs are held only in an AuthProvider ref, never localStorage, sessionStorage, cookies,
-  URLs, query data or Axios defaults. Reload or another tab requires login. Requests use
-  bearer headers, not cookies; Axios timeout is 10 seconds.
-- Authenticated interceptors bind token and session revision synchronously before dispatch.
-  Stale responses cannot populate a newer session, even with repeated token text. Absolute
-  request targets and changes to the configured client base URL are rejected.
-- The client expires at the earlier of JWT exp and expiresIn: checked each second, on
-  focus/visibility changes and before requests. Decoding exp only schedules cleanup;
-  the backend verifies the signature, claims, role and current eligibility.
-- A matching API 401 expires the session; 403 does not force logout. Logout/expiry abort
-  pending login/profile work, cancel queries and clear private query/mutation caches.
-  Interceptors are ejected on provider unmount. Overlapping login attempts use revisions.
-- Client role guards are navigation controls; the backend independently authorizes every
-  protected call. Owner identity is never accepted from a frontend-supplied user field.
-  Registration cannot choose a role. There is no refresh-token or public admin API.
-- RHF/Zod mirror backend field limits, including 100-character names, 254-character email,
-  registration passwords of 12–72 characters and at most 72 UTF-8 bytes. Passwords are
-  never trimmed. Backend validation remains authoritative; errors omit private details.
+AuthProvider restores cookie-backed sessions, renews short-lived access JWTs and revokes
+sessions on logout. Access JWTs stay in memory; refresh credentials are HttpOnly cookies,
+never Web Storage. Private requests bind actor/revision synchronously; same-session renewal
+preserves in-flight financial results while a real actor switch fences late responses.
+Login/refresh/logout bootstrap CSRF and use the serialized credentialed auth client. Other
+APIs require bearer authority. Renewal can replay GET/HEAD once; financial POSTs are never
+automatically retried. Current database role/status/ownership remains the security boundary.
 
-The backend's existing default timestamp validator permits 60 seconds of clock skew;
-client cleanup deliberately remains stricter. Suspension/role changes are enforced on
-subsequent backend requests; there is no continuous profile polling or server revocation.
+Only unresolved financial/review booleans and an unconfirmed-logout boolean may persist in
+sessionStorage. Reload restoration never invents or clears an original financial intent.
+Explicit login/logout invalidates other tabs without sharing tokens. Server-logout failure
+blocks automatic restoration and displays a warning. See the [complete session contract](../docs/authentication-sessions.md)
+for strict refresh reuse handling, Web Locks fallback, HTTPS and loopback setup, limits and
+focused test commands. There is no public administrator provisioning API.
 
 ## Exact money and caches
 
@@ -314,8 +304,8 @@ Historical evidence: [5.8 accessibility/performance](docs/milestone-5.8-review.m
 
 The educational Phase 5 scope is complete; its counts above are historical. Subsequent
 Phases 6–8 implement Kafka/fraud assessment, bounded backend recovery, admin review/audit
-and customer lifecycle. Refresh tokens, cross-tab/reload durable intent recovery, token-specific
-server revocation, live push balances, account-status modification, customer/account search
+and customer lifecycle. Cross-tab/reload durable intent recovery, session-management UI,
+live push balances, account-status modification, customer/account search
 and fees/reversals/reservations remain unimplemented. Deployment/TLS, rate limits/quotas, restricted database runtime roles,
 load testing, production Web Vitals and manual assistive-technology verification remain
 separate work. Do not treat simulated funding, passing tests or accessibility automation
@@ -375,3 +365,20 @@ See the [Phase 8 completion report](../docs/phase-8-completion.md) and
 reconciliation evidence and manual accessibility limitations. Documentation finalization
 does not rerun those suites.
 Default asynchronous admission remains disabled.
+
+## Phase 9.3 backend integration
+
+The backend now rejects unknown JSON fields/duplicate keys and returns safe authentication
+errors plus 429/Retry-After. Existing typed requests remain compatible; auth error presentation
+already handles 429. Financial mutations retain their original idempotency/recovery rules and
+are never automatically retried after rate/error responses. No frontend secret configuration
+is introduced. API versus static-host header responsibilities and deployment settings are in
+the [9.3 security guide](../docs/api-security-and-deployment.md).
+
+## Production asset image — Phase 9.4
+
+`Dockerfile` builds the existing typechecked Vite app and serves its static output through
+non-root Nginx on 8080, with same-origin `/api` proxying, SPA fallback, cache/security headers
+and a health probe. Node and tests stay in the build stage. The optional isolated local stack
+publishes loopback 8081 and retains CSRF/HttpOnly cookie/session behavior. See the [container
+and CI guide](../docs/containers-and-ci.md) for role/secrets setup, transport limits and GHCR tags.

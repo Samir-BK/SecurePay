@@ -6,3 +6,4 @@
 !securepay_fraud/**
 **/__pycache__/
 **/*.pyc
+!logging.json

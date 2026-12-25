@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { authApi } from '@/api/auth'
 import { apiClient } from '@/api/client'
-import { bindSession, tokenDeadline } from '@/api/session'
+import { bindSession, tokenDeadline, tokenSessionId } from '@/api/session'
 // Run only through the disposable runner documented in README; never against development data.
 describe('real backend authentication over HTTP via Vite proxy', () => {
   it('registers, logs in, verifies profile, rejects bad credentials and duplicate registration, then logs out', async () => {
@@ -64,6 +64,37 @@ describe('real backend authentication over HTTP via Vite proxy', () => {
       expect(token === null).toBe(true)
       token = null
       await expect(authApi.profile()).rejects.toThrow('Session unavailable')
+    } finally {
+      cleanup()
+    }
+  })
+  it('rotates a cookie-backed session and revokes both access tokens on logout', async () => {
+    const email = `${crypto.randomUUID()}@securepay.test`,
+      password = `Isolated-${crypto.randomUUID()}!`
+    await authApi.register({ firstName: 'Session', lastName: 'Test', email, password })
+    const first = await authApi.login({ email, password })
+    const sid = tokenSessionId(first.accessToken)
+    const next = await authApi.refresh(sid)
+    expect(tokenSessionId(next.accessToken)).toBe(sid)
+    expect(first.accessToken === next.accessToken).toBe(false)
+    let token: string | null = first.accessToken
+    const cleanup = bindSession(
+      () => token,
+      () => {
+        token = null
+      },
+    )
+    try {
+      expect((await authApi.profile()).id).toBe(first.user.id)
+      await authApi.logout(sid)
+      token = next.accessToken
+      let status = 0
+      try {
+        await authApi.profile()
+      } catch (error) {
+        if (typeof error === 'object' && error && 'status' in error) status = Number(error.status)
+      }
+      expect(status).toBe(401)
     } finally {
       cleanup()
     }

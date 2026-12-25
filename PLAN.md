@@ -1,12 +1,212 @@
 # SecurePay — Development Plan
 
-## Current status — Phase 8 complete; Phase 9 next
+## Current milestone — Phase 9.7: Final regression and Phase 9 finalization
+
+**9.1–9.7 are implemented and validated locally (25 December 2026); hosted CI, CodeQL and GHCR
+publication are unverified.** 1,605 tests pass (Java 736, React 391, fraud 334, ML 26, HTTP 6,
+browser 112), plus 34 infrastructure checks, with zero reconciliation mismatches. Monitoring
+images are rebuilt from pinned source and pass the gate; one unsigned Grafana plugin is an
+approved trade-off. Fraud exceptions expire 22 January 2027. See
+[Phase 9 completion](docs/phase-9-completion.md). Next: commit, pull request, hosted CI.
+
+See [security architecture](docs/security-architecture.md), [session implementation](docs/authentication-sessions.md)
+and [9.3 operations](docs/api-security-and-deployment.md).
+V11 adds durable session authority/hashed refresh credentials. Short JWTs, rotation/reuse
+revocation, secure cookie/CSRF endpoints, frontend renewal/restoration and session switching
+preserve payment recovery and financial/fraud controls. Async admission remains disabled.
+Focused validation is recorded below; full regression is reserved for 9.7.
+
+**Baseline integration gate B0 — resolved:** `feature/security-devops` was created at
+`e68bfec` (Phase 7 merge) and had not incorporated `main`/`origin/main` at `c059d27`
+(PR #5). That merge has parents `e68bfec` and the complete Phase 8 head `8550c30`.
+After fetching origin and verifying matching main/Phase 8 trees, this branch was
+fast-forwarded to `c059d27`, preserving all 34 intervening commits. V9–V10 and the complete
+review/audit/execution/API/UI/tests/docs baseline are present. No reset, branch deletion,
+history rewrite, new functionality or push was required. Saved Phase 9 documentation was
+restored and reconciled with Phase 8 completion; it remains uncommitted and unstaged.
+Future schema changes follow integrated V10; the historical 1,522-test/26-check result is
+recorded baseline evidence, not a regression suite rerun during integration.
+
+Priorities: preserve the integrated B0 baseline; address source-confirmed missing server session termination and
+application anti-abuse limits; separate financial runtime/migration authority; qualify
+TLS/service identities/ACLs, browser policies, secret/artifact provenance, CI and operating
+recovery. Current-user/role/owner checks, exact money, ledger constraints, fraud gates,
+original intents, inbox/outbox and bounded/fenced recovery must not be weakened.
+
+9.1 was source/document inspection only; its historical no-runtime-change statement applies
+to that milestone. 9.2 now adds application code, V11 and focused tests. Neither milestone
+claims production qualification. Original Phase 8 checkpoint narratives retain their historical scope.
+
+## Finalized Phase 9 roadmap — seven milestones
+
+| Milestone | Scope                                                       | Status / acceptance criteria                                                                                                                                                                                          |
+| --------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9.1       | Security architecture and threat modelling                  | Design complete; classify threats, evidence, trust boundaries and remaining risk against applicable ASVS/API guidance.                                                                                                |
+| 9.2       | Authentication and session management                       | Implemented; V11 durable sessions/digests, short JWTs, rotation/reuse/revocation, CSRF/cookies, frontend restoration and isolated focused evidence.                                                                   |
+| 9.3       | API security, rate limits, database permissions and secrets | Implemented within local/controlled deployment scope; see focused evidence below. Admin CLI/audit, strict JSON/errors/headers, bounded budgets, runtime grants and deployment validation.                             |
+| 9.4       | Docker hardening and GitHub Actions CI/CD                   | Implemented; multi-stage non-root images, isolated permission-aware Compose, Nginx proxy and gated versioned GHCR publication. Fresh evidence below.                                                                  |
+| 9.5       | Security scanners and supply-chain finding triage           | Implemented gates/Dependabot/SBOMs; local source and patched backend/frontend image scans pass. Fraud follow-up reduces blockers to 53 HIGH / zero CRITICAL on AMD64 and ARM64; hosted CodeQL/GHCR remain unverified. |
+| 9.6       | Monitoring, observability and security-gate adjustment      | Opt-in protected Prometheus/Grafana, bounded app metrics, correlation/redacted logs and reviewed expiring exceptions implemented; validation and remaining image blockers below.                                      |
+| 9.7       | Integrated security validation and Phase 9 completion       | Validated locally: full regression, reconciliation and image gates; hosted CI/CodeQL/GHCR pending. See [report](docs/phase-9-completion.md). |
+
+This consolidation combines the previous API/browser scopes (old 9.3/9.4), data/service-trust
+scopes (old 9.5/9.6), and container/CI scopes (old 9.7/9.8); operations and final validation
+move from old 9.9/9.10 to 9.6/9.7. Administrator provisioning and step-up remain in 9.3,
+not unimplemented claims inside 9.2. No security requirement or financial gate is discarded.
+Acceptance details: [security architecture §6](docs/security-architecture.md#6-finalized-phase-9-milestones-and-acceptance-criteria).
+Dependencies: 9.2 → 9.3; 9.4 informs 9.5; 9.6 qualifies operation; 9.7 validates the whole phase.
+
+### 9.2 focused implementation evidence
+
+- V11 only: session ownership/role/expiry/revocation, digest history and one active credential.
+- Session locking serializes rotation/logout/reuse; database failures roll back token consumption.
+- JWT `sid` is checked with current DB eligibility/session authority on every bearer request.
+- CSRF, explicit Origin/CORS and Secure/HttpOnly/Strict cookies protect auth mutations.
+- Frontend memory JWTs renew/restore; genuine switches fence stale work and clear private caches.
+  Financial POSTs are never automatically retried; unresolved original-intent safeguards remain.
+- Validation results: **161 backend tests** (45 auth/config/JWT + 116 affected
+  payment/review/lifecycle/observability/HTTP tests), **82 focused frontend tests**, **6 real-HTTP
+  integration checks** and **3 Chromium journeys**, all passing with no failures/skips.
+  Browser journeys verify restoration/rotation/logout, automatic renewal/concurrent tabs,
+  expired-session cleanup and retained uncertain-payment markers. The isolated final browser
+  database contained 8 payments, 5 balanced journals, 10 entries and 7 outbox events with
+  zero balance/journal/payment-state/outbox reconciliation mismatches. V10 → V11 upgrade
+  preserves existing identity/zero-balance account/ledger data. Rotation failure rolls back
+  consumption; concurrent replay cannot leave an active compromised family. Encoded auth
+  paths and invalid CSRF are covered. Lint (zero warnings), typecheck, Prettier and production
+  build pass. Existing Mockito/JDK agent notices and Playwright color-environment notice
+  remain unsuppressed. No full regression, Kafka/AI/ML suite or production TLS/browser-matrix
+  qualification was run in 9.2.
+- No new dependencies, runtime infrastructure, development data changes or async activation.
+  See [limitations and exact configuration](docs/authentication-sessions.md).
+- Commit review additionally verified that both documented AUTH_SESSION lifetime variables override defaults; its five configuration tests pass. Changes are grouped into related commits at the user's request; full regressions remain deferred to Phase 9.7.
+
+### 9.3 focused implementation evidence
+
+- Lightweight bounded in-memory peer/auth/actor budgets, safe 429 and Retry-After; no Redis/gateway.
+- Body/parser bounds, unknown/duplicate JSON rejection, sanitized 401/403, API CSP/referrer/permissions
+  headers, exact CORS and existing session/CSRF protections. Client actor/reviewer fields return 400;
+  valid commands still derive the actor exclusively from JWT. Concurrent registration returns 409.
+- Offline `migrate` and `provision-admin` commands; V12 append-only provisioning evidence. Existing
+  V1–V11, financial audit and fraud rules remain unchanged. No historical admin decisions invented.
+- Explicit limited runtime grants and controlled new-database provisioning; deployment startup
+  denies owner/superuser/membership/unsafe privileges and migration secrets in runtime.
+- External env/file secret loading, redacted DTOs, sanitized failures, deployment TLS and SASL_SSL
+  configuration. Existing Compose services/volumes/ports remain unchanged; async stays disabled.
+- Validation: **172 distinct targeted backend tests** across focused runs (7 limiter/filter,
+  11 secret/transport, 10 auth service, 5 API boundary, 3 real-chain rate limits, 18 sessions,
+  9 authentication, 1 restricted-runtime financial/permission, 1 real role/bootstrap/management,
+  34 payment API, 49 review API and 24 funding tests), all passing, zero failures/errors/skips.
+  **6 real-HTTP frontend/backend checks pass**, now using actual private DB/JWT secret files.
+  Financial reconciliation reports zero mismatches: balances 87.66/12.34 EUR, four balanced
+  journals/eight entries/six outbox events, one unposted pending transfer. Packaged CLI
+  checks verify all 12 migrations and one audited administrator in a fresh database without
+  HTTP startup; invalid input exposes no secrets. Targeted Maven packaging,
+  documentation formatting/links, Python syntax and Git diff checks pass. Existing Mockito/JDK
+  notices remain unsuppressed. No full regression or live remote TLS/ACL qualification is claimed.
+- Commands: targeted Maven security/auth tests, payment/review/funding tests, real PostgreSQL
+  management/permissions tests, and `python3 frontend/scripts/auth-integration.py` against disposable
+  PostgreSQL/actual backend/Vite. Full backend/frontend/Kafka/Python/ML/browser regression is
+  reserved for 9.7; no live TLS/ACL/load or existing-development database changes are claimed.
+- Limits: per-process budgets/restarts/NAT aggregation, manual database ownership/credential rollout,
+  trusted operator/migrator authority, no MFA/step-up/session UI, remote host/TLS/ACL/rotation and
+  restore qualification remain later scope. See [operating guide](docs/api-security-and-deployment.md).
+- Related implementation, tests and documentation are committed separately at the user's request; no push is performed.
+
+### 9.6 implementation evidence
+
+Existing Micrometer/Actuator/pipeline metrics are reused; a profile/overlay adds internal
+Prometheus and a minimal loopback/authenticated Grafana with three provisioned dashboards.
+Payment/review state gauges read committed DB aggregates; bounded Python inference/Kafka/
+recovery metrics include acknowledgment only after offset commit. Dedicated file scrape
+credentials authorize no financial API. Allowlisted JSON logs and scoped UUID correlation
+omit credentials, customer data, bodies and exception text. Async stays disabled.
+
+Exactly 53 unfixed HIGH matches per fraud architecture are reviewed, version-scoped and
+expire on 22 January 2027. CRITICAL, fixable HIGH, new/unreviewed findings cannot be excepted.
+New monitoring images are scanned and gate publication too, with no exceptions; unresolved
+fixable monitoring findings remain a release blocker. No full regression, deployment or model
+change. Operating/paired-restore/HA qualification is carried into 9.7 or later explicit work.
+See [monitoring operations and evidence](docs/monitoring-and-observability.md) and
+[per-advisory exception review](docs/security-exceptions.md). Local evidence: 50 distinct targeted backend tests, 184 Python tests and 33 infrastructure
+checks pass; protected scrape/dashboard/real-model Kafka smokes and zero-discrepancy financial
+checks pass. Native fraud scan accepts exactly 53 reviewed unfixed HIGH matches. Monitoring
+images still have 12 (Prometheus) and six (minimal Grafana) fixable HIGH matches; they are not
+excepted and block publication. Hosted/AMD64-current/full regression remain unverified.
+Earlier 9.5 results below are historical checkpoints; their empty-policy/blocker statements describe that point in time.
+
+### 9.5 focused implementation evidence
+
+CodeQL security-extended Java/JS/TS/Python, Trivy source/config/resolved Python and dual-
+architecture image gates, CycloneDX SBOMs and weekly Dependabot are configured in existing CI.
+Publication verifies and loads exact scanned archives instead of rebuilding; all validation and
+security matrices must pass. Exceptions are exact, owned, justified and expire within 90 days;
+none currently exist. Secrets always block. CI's disposable smoke now explicitly selects its
+synthetic model so a fresh checkout does not require the ignored verified artifact.
+
+Local evidence: 28 infrastructure/security policy tests and 31 targeted backend tests pass;
+Maven package and actionlint pass. Patched-container HTTP/session/financial and fraud
+readiness/fail-closed smoke passes: two balanced journals, four entries, two outbox events,
+zero discrepancies, using disposable resources and synthetic fixtures. Source/config scans find zero findings. Existing local Python
+environment has seven lower-severity findings, zero blockers. AMD64 image builds and SBOMs
+succeed: backend HIGH/CRITICAL 23→0, frontend 9→0, fraud 148→89 (87 HIGH, two CRITICAL,
+no available fixed versions). All available same-release OS fixes applied; Java patches are
+Tomcat 11.0.29, Snappy 1.1.10.9 and LZ4 1.11.4. No model or ML dependency change. Remaining
+fraud findings block publication, with no blanket exclusions or unnecessary distribution major
+upgrade. Hosted CodeQL/Dependabot/GHCR and ARM64 scans are not locally verified. No full
+regression or deployment. See [security scan evidence and release blockers](docs/security-scanning.md).
+
+### 9.5 fraud-image remediation follow-up
+
+The initial 89 HIGH/CRITICAL findings above were all Debian OS packages: five in the
+inherited Debian root layer, nine in Python's native-dependency layer and 75 last changed
+by apt upgrades (including 68 Kerberos matches). The official digest-pinned Python 3.12.16
+Trixie base removes those Kerberos OS dependencies; runtime pip is removed from both Python
+installations. Model/ML/Kafka/PostgreSQL dependency versions and trusted artifacts are unchanged.
+Both AMD64 and ARM64 build and rescan at **53 HIGH / zero CRITICAL**; release remains blocked,
+with no exceptions. 168 focused fraud tests and real-model Kafka/PostgreSQL/restart/crash
+verification pass. Six model cases match the original image on both new architectures within
+1e-12, including low-risk and review outcomes. See [package/layer inventory and remaining
+resolution work](docs/fraud-container-security.md). No full regression or async cutover.
+
+### 9.4 focused implementation evidence
+
+- Digest-pinned multi-stage backend/frontend images and retained hardened fraud image; all use
+  non-root users and health/readiness probes. Frontend serves production assets through same-origin
+  Nginx without leaking cookies/forwarding identity. Target images support amd64 and arm64.
+- Explicit new-project Compose overlay: first-volume role bootstrap, one-shot migration, runtime-only
+  secrets, read-only/capability-limited apps and private database network. Existing base development
+  ports/volumes are preserved. container-local retains role checks, loopback-only origins and no
+  runtime migration authority; strict deployment mode cannot be overridden by combining profiles.
+- CI parallelizes Java/React/fraud/offline-ML/container validation with dependency caching and full
+  SHA-pinned actions. Only successful non-fork main pushes can publish versioned GHCR multi-arch
+  images; no PR write authority or deployment secrets. No Rahti or 9.5 scanners implemented.
+- Confirmed integration fix: Hibernate bank writes included unchanged status beyond the narrow
+  runtime grant. DynamicUpdate preserves column restrictions, exact balances and optimistic locking.
+- Fresh validation: **36 targeted backend tests**, **5 infrastructure contract tests** and
+  **1 selected offline ML test** (25 deselected) pass. All 3 images build on native ARM64 and
+  for AMD64; AMD64 JVM/Nginx/Python imports pass. Both pinned verified-model and synthetic
+  fresh-checkout container smoke paths pass: same-origin auth/refresh/logout, CLI admin/account
+  setup, funding, transfers/replay, ownership/history and model readiness/missing-model 503.
+  Each run reconciles 2 journals, 4 entries and 2 outbox events with zero mismatches; artifacts
+  remain unchanged. actionlint 1.7.12, YAML/Compose resolution, dependency compatibility,
+  Python syntax, documentation format/links and diff/secret-boundary checks pass. No broader
+  regression is claimed; an initial private-cache permission warning was fixed through cache placement.
+- Configured CI component suites have not been remotely run/published during this local implementation task.
+  Full combined backend/frontend/HTTP/browser/Kafka/Python/ML regression remains the 9.7 exit gate.
+- Remote TLS/ACL/ingress, image publication permissions, hosted CI behavior, restore/load and
+  actual deployment still require qualification; no live cutover is approved. The local overlay is
+  explicitly plaintext/loopback rather than a production TLS stack. Earlier data/service-trust
+  qualification requirements remain release blockers in later operating/final review work.
+- See [setup, workflow and validation guide](docs/containers-and-ci.md). Related images, Compose/runtime changes, CI/tests and documentation are committed separately at the user's request; no push is performed.
+
+## Completed Phase 8 baseline — integrated from main
 
 **Phase 8 — Fraud Review and Audit Management is complete (8.1–8.8).** See the
 [completion report](docs/phase-8-completion.md) for the architecture, V9–V10, admin
 service/API/UI, customer lifecycle, financial guarantees and technical debt. The milestone
-table there records every completed deliverable. Phase 9 — Security Hardening and DevOps
-is next and has not started; Phase 10 deployment remains later scope.
+table there records every completed deliverable. Phase 9.1 security architecture is now
+documented above; 9.7 is recorded above. Phase 10 deployment is later scope.
 
 **Final evidence: 1,522 passing tests and 26 successful reconciliation checks with zero
 discrepancies**, reused from the verified 2026-12-22 Milestone 8.7 result below. Counts are
@@ -480,7 +680,7 @@ and unstaged.
 | 6     | Kafka and event-driven backend         | Complete; opt-in transport and guarded admission                            |
 | 7     | ML fraud detection                     | Complete within documented model/inference/transport scope; no live cutover |
 | 8     | Fraud review and audit management      | Complete: milestones 8.1–8.8; see completion report                         |
-| 9     | Security hardening and DevOps          | **Next; not started**                                                       |
+| 9     | Security hardening and DevOps          | **9.1–9.7 validated locally; hosted CI pending**                           |
 | 10    | Deployment and project finalization    | Planned; feasibility and approvals remain required                          |
 
 Eight of ten phases are complete (phase count, not effort estimate). Completion does not
@@ -488,7 +688,7 @@ authorize live activation, policy seeding, fake approvals or production deployme
 
 ## Verified architecture and dependencies
 
-- Implemented code lives in backend/, frontend/ and ml/; ai-service/ provides internal Python inference with FastAPI health/readiness, independently pinned artifact verification and fail-closed prediction. Offline training uses MLflow; runtime inference does not. infrastructure/, root tests/ and .github/workflows/ remain empty scaffolding without implemented deployment or CI workflows. Empty scaffolds may be absent from a fresh clone. Root docs/ contains event-driven architecture and operating guides. The backend event/ layer contains delivery snapshots, strict request/terminal/result validation and Kafka adapters; it connects to the opt-in Python scorer in disposable verified environments; live activation remains disabled.
+- Implemented code lives in backend/, frontend/ and ml/; ai-service/ provides internal Python inference with FastAPI health/readiness, independently pinned artifact verification and fail-closed prediction. Offline training uses MLflow; runtime inference does not. infrastructure/ now holds container verification/examples, and .github/workflows/ implements gated component CI/image publication. Root tests/ remains unused scaffolding; no live deployment is implemented. Root docs/ contains event-driven architecture and operating guides. The backend event/ layer contains delivery snapshots, strict request/terminal/result validation and Kafka adapters; it connects to the opt-in Python scorer in disposable verified environments; live activation remains disabled.
 - Backend: Java 21 target, Spring Boot 4.2.0, Maven wrapper distribution 3.10.3, Spring Security/JWT, Spring Data JPA, Flyway and PostgreSQL 17. Compose supplies PostgreSQL and a pinned Kafka 4.4.0 KRaft broker. Spring Boot manages Spring Kafka 4.2.0/Kafka clients 4.4.0; Testcontainers is 2.0.5. See [Kafka setup](docs/kafka-local-setup.md). Existing packages are controller, service, repository, entity, dto/request, dto/response, mapper, security, config, exception and enums, plus the event transport layer. Continue package-by-layer and manual DTO mappers.
 - Resolved frontend baseline: React 19.3.1, TypeScript 6.0.3, Vite 8.4.4, MUI/Icons 9.6.0, React Router 7.18.7, Axios 1.22.0, TanStack Query 5.108.7, React Hook Form 7.93.0, Zod 4.6.7 and lossless-json 4.3.4. Preferred Node is 24.21.0. Test tools include Vitest 5.1.2, React Testing Library 16.3.3, Playwright 1.66.0 and axe 4.14.1. Manifests/lockfile remain authoritative when versions change.
 - Flyway V1 creates users, V2 creates bank_accounts, and V3 creates payments, ledger_accounts, ledger_journals, ledger_entries and outbox_events, with zero-balance ledger backfill. V4 adds stream sequencing, frozen terminal envelopes/bytes/hashes, fenced relay state and a sanitized diagnostic outbox. V5 adds fraud policies, workflows, assessments, typed request links and a guarded one-way DB cutover control. It does not activate async mode or seed any default approval. V6 adds a transactional inbox, immutable first-result bindings, durable retry tasks and Kafka-origin sanitized diagnostics. V7 adds immutable redrive audit and fenced replay metadata without changing event content or first-ack history. V8 adds immutable balance snapshots and v2 threshold/domain gates. V9 adds canonical fraud reviews/audits with safe pending-only backfill. V10 adds audit-linked durable execution intents and human authority gates without rewriting ML evidence. Applied V1–V10 are immutable; future changes use forward migrations.
@@ -496,7 +696,7 @@ authorize live activation, policy seeding, fake approvals or production deployme
 ## Completed baseline
 
 - Phase 1: monorepo, Java backend, PostgreSQL 17 Docker Compose, Flyway, health endpoint and environment configuration.
-- Phase 2: registration/login, BCrypt, JWT, CUSTOMER/ADMIN roles, current-user eligibility checks and isolated PostgreSQL integration tests. JWT signing configuration requires exactly 32 decoded Base64 bytes. Login intentionally returns an access token; no refresh-token or public administrator-provisioning API exists.
+- Phase 2: registration/login, BCrypt, JWT, CUSTOMER/ADMIN roles, current-user eligibility checks and isolated PostgreSQL integration tests. JWT signing configuration requires exactly 32 decoded Base64 bytes. Login intentionally returns an access token; refresh/session APIs are added in Phase 9.2; public administrator provisioning remains absent.
 - Phase 3: account creation/list/details, owner isolation, 20-digit internal account numbers, EUR balances, optimistic locking and bounded account-number collision recovery. Account numbers are strings; API account IDs are UUIDs.
 - Phase 4: simulated funding, internal transfers, actor/type/key-scoped idempotency, canonical fingerprints, transactional ledger posting, terminal-state immutability, outbox persistence and ownership-scoped payment/transaction history. Individual monetary values are limited to 99,999,999,999,999,999.99 EUR with exact cents, no overdrafts and no rounding.
 - Phase 5: initialization; design/layout/routing; authentication; dashboard/accounts; transfers; payment/transaction history; administrator funding; responsiveness/accessibility/performance; full-stack browser tests; documentation. JWTs remain memory-only; owner-scoped query caches are cleared on logout/expiry while original-actor financial intent recovery remains isolated in memory. Persisted sessionStorage markers contain no payload/key/token.
@@ -567,7 +767,7 @@ Verified against controllers, DTOs and security configuration:
 
 Actor identity comes only from the JWT, with current database eligibility/role checks. Missing/non-owned customer resources return the same 404. Financial POSTs require exactly one nonblank key of at most 128 Java string characters: new payment 201, replay 200, with Location/Idempotent-Replay metadata; a new business REJECTED payment also returns 201. Conflicting request reuse returns 409. Infrastructure 503 may include the accepted payment Location for recovery. See [the full payment contract](backend/docs/payment-api.md).
 
-Payment/transaction pages default to 20, cap at 100 and order by createdAt then UUID descending. Payment history includes lifecycle outcomes; transaction history contains only committed financial postings. The five review/audit endpoints are implemented; see [their separate contract](docs/fraud-review-api.md). Review decisions use intrinsic tuple idempotency, not financial Idempotency-Key headers. Counterparty/account lookup, account-status modification and refresh-token APIs remain absent.
+Payment/transaction pages default to 20, cap at 100 and order by createdAt then UUID descending. Payment history includes lifecycle outcomes; transaction history contains only committed financial postings. The five review/audit endpoints are implemented; see [their separate contract](docs/fraud-review-api.md). Review decisions use intrinsic tuple idempotency, not financial Idempotency-Key headers. Counterparty/account lookup and account-status modification remain absent. Phase 9.2 adds CSRF/refresh/logout endpoints documented in the session contract.
 
 ## Phase 6 — milestones and approval boundaries
 
@@ -682,15 +882,22 @@ The agreed flow at the Phase 6 checkpoint was: PENDING plus request event atomic
 ## Later phases
 
 - Phases 7 and 8 are complete within their documented educational/model/transport/review scope; live activation is not approved. See [Phase 7 evidence](docs/phase-7-integration-review.md) and [Phase 8 completion](docs/phase-8-completion.md).
-- **Phase 9 — next, not started:** security review, token revocation/refresh design, rate limiting, secure admin provisioning, CI/CD and operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
+- **Phase 9 — 9.1–9.7 validated locally; hosted CI pending:** security review, implemented session revocation/refresh, implemented rate limiting, secure admin provisioning and security-gated CI/CD; remaining operational hardening. Extend existing containers, metrics and recovery foundations; do not recreate or silently enable them.
 - Phase 10: deployment feasibility (CSC Rahti resources/services require verification), deployment, smoke tests, diagrams, portfolio documentation and demonstration.
 
 ## Technical debt and limitations
 
-- High: durable uncertain-payment recovery across reloads/cross-tab use; per-token logout revocation; concurrent registration error handling; login rate limiting; secure admin provisioning and production hardening. Backend current-user/role eligibility checks already exist; the missing capability is token-specific revocation/refresh infrastructure.
+The [classified security findings register](docs/security-architecture.md#3-existing-protections-and-confirmedunverified-findings)
+is the Phase 9 source of priority/evidence status. Confirmed missing server termination
+is distinct from current eligibility checks that already work. Missing application rate
+limits do not prove a successful account attack/DoS; local plaintext and actual DB role
+privileges need deployment qualification. No current CVE, XSS, SQL injection, SSRF, leaked
+credential or broken owner check was newly demonstrated by this documentation review.
+
+- High: durable uncertain-payment recovery across reloads/cross-tab use; concurrent registration error handling; login rate limiting; secure admin provisioning and production hardening. Backend current-user/role eligibility checks already exist; Phase 9.2 now adds DB session revocation and rotating refresh infrastructure.
 - Registration detail: normalized email uniqueness is enforced by PostgreSQL. AuthService checks existsByEmail before save, but a concurrent losing insert can fall through the generic DataAccessException/TransactionException 503 handler rather than the dedicated duplicate-email 409. This is a source-based error-contract/test gap, not evidence that duplicate accounts bypass the constraint; no new concurrency reproduction was performed in this review.
 - Logging detail: LoginRequest/RegisterRequest/AuthResponse are records with sensitive password/token fields and generated toString behavior. Treat raw DTO logging as a hardening risk. No production logger/System.out/console call exposing these DTOs was found; do not describe an observed credential leak without evidence.
-- Other: refresh/session design, standardized filter-level security errors, account creation idempotency, UUID-only recipient addressing/no lookup API, account pagination/quotas, offset pagination consistency, DB lock timeouts and runtime/schema role separation, reconciliation/query scaling, manual pending recovery, physical-device and screen-reader testing. A conservative missing-recovery marker has no independent support-resolution UI; do not bypass it by inventing a replacement key.
+- Other: device/session UI and retention cleanup, standardized filter-level security errors, account creation idempotency, UUID-only recipient addressing/no lookup API, account pagination/quotas, offset pagination consistency, DB lock timeouts and runtime/schema role separation, reconciliation/query scaling, manual pending recovery, physical-device and screen-reader testing. A conservative missing-recovery marker has no independent support-resolution UI; do not bypass it by inventing a replacement key.
 - No real banking integration. The opt-in real Python scorer, durable risk store, validated result consumption and bounded deferred/review execution recovery are implemented and tested. Default admission remains off; live policy/cutover and production deployment are unapproved. Reassessment/generation advancement, general PENDING recovery, HELD intervention, adoption of metadata-only old decisions, dedicated review metrics, operator tooling, archival and replicated/restore/load qualification remain incomplete. Human review release/API/UI are implemented, not future scope. Authenticated wrappers retain REQUIRES_NEW; background execution joins the existing posting core without fabricated JWTs. No production-readiness or full WCAG compliance claim is made.
 
 ## Updating this plan

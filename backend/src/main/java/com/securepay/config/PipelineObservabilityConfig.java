@@ -13,6 +13,11 @@ import org.springframework.scheduling.annotation.*;
 @Configuration(proxyBeanMethods=false)
 @EnableScheduling
 public class PipelineObservabilityConfig {
+    @Bean io.micrometer.core.instrument.Gauge applicationReadiness(MeterRegistry meters,
+            org.springframework.boot.availability.ApplicationAvailability availability) {
+        return Gauge.builder("securepay.application.ready",availability,a ->
+            a.getReadinessState()==org.springframework.boot.availability.ReadinessState.ACCEPTING_TRAFFIC ? 1 : 0).register(meters);
+    }
     @Bean org.springframework.kafka.support.ProducerListener<Object,Object> pipelineProducerListener() {
         return new org.springframework.kafka.support.ProducerListener<>() {
             @Override public void onError(org.apache.kafka.clients.producer.ProducerRecord<Object,Object> record,

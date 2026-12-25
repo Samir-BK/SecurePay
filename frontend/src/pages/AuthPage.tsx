@@ -88,6 +88,7 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           signup ? 'Register for a customer workspace.' : 'Access your financial workspace.'
         }
       />
+      {auth.sessionIssue && <Alert severity="warning">{auth.sessionIssue}</Alert>}
       {auth.expired && (
         <Alert severity="warning">Your session expired. Please sign in again.</Alert>
       )}

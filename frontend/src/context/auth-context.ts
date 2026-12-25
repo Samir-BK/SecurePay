@@ -4,6 +4,7 @@ export interface AuthState {
   user: User | null
   busy: boolean
   expired: boolean
+  sessionIssue?: string
   login: (input: LoginRequest) => Promise<void>
   logout: () => void
 }

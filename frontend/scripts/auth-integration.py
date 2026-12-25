@@ -52,12 +52,15 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
         if seed:shutil.copytree(Path(seed),cache)
         run([str(build_backend / "mvnw"), "-q", f"-Dmaven.repo.local={cache}", "-DskipTests", "package"], cwd=build_backend)
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(("SPRING_", "DB_", "JWT_", "SECUREPAY_", "TRANSFER_", "FRAUD_", "OUTBOX_", "KAFKA_"))
+               if not key.startswith(("SPRING_", "DB_", "JWT_", "AUTH_", "SECUREPAY_", "TRANSFER_", "FRAUD_", "OUTBOX_", "KAFKA_"))
                and key not in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")}
-        env.update(DB_HOST="127.0.0.1", DB_NAME="securepay_auth_smoke", DB_USERNAME="smoke",
+        vite_port = port()
+        env.update(AUTH_COOKIE_SECURE="false", AUTH_ALLOWED_ORIGINS=f"http://127.0.0.1:{vite_port}", DB_HOST="127.0.0.1", DB_NAME="securepay_auth_smoke", DB_USERNAME="smoke",
                    DB_PASSWORD=secrets.token_urlsafe(24), JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode(),
                    JWT_EXPIRATION_SECONDS="900" if "--review" in sys.argv else "60", SPRING_PROFILES_ACTIVE="", SPRING_CONFIG_LOCATION="classpath:/application.properties",
-                   SECUREPAY_KAFKA_ENABLED="false",TRANSFER_ASYNC_ENABLED="false",FRAUD_CONSUMER_ENABLED="false",OUTBOX_PUBLISHER_ENABLED="false")
+                   SECUREPAY_KAFKA_ENABLED="false",TRANSFER_ASYNC_ENABLED="false",FRAUD_CONSUMER_ENABLED="false",OUTBOX_PUBLISHER_ENABLED="false",
+                   # Every fixture and browser shares one loopback peer; limiter behavior has dedicated backend tests.
+                   API_AUTH_PER_MINUTE="10000",API_REQUESTS_PER_MINUTE="100000",API_SENSITIVE_PER_MINUTE="10000")
         run(["docker", "run", "--detach", "--rm", "--name", name, "-p", "127.0.0.1::5432",
              "-e", "POSTGRES_USER=smoke", "-e", "POSTGRES_DB=securepay_auth_smoke", "-e", "POSTGRES_PASSWORD", "postgres:17"],
             env={**env, "POSTGRES_PASSWORD": env["DB_PASSWORD"]})
@@ -68,13 +71,24 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
             time.sleep(0.5)
         api_port = port()
         log = open(Path(directory) / "backend.log", "w")
+        # Exercise the real early-startup secret loader; never leave credentials in repository files.
+        api_env = dict(env)
+        for secret_name in ("DB_PASSWORD", "JWT_SECRET"):
+            secret_path = Path(directory) / (secret_name.lower() + ".secret")
+            secret_path.write_text(api_env.pop(secret_name), encoding="utf-8")
+            secret_path.chmod(0o600)
+            api_env[secret_name + "_FILE"] = str(secret_path)
         api = subprocess.Popen(["java", "-jar", str(build_backend / "target/securepay-0.0.1-SNAPSHOT.jar"),
-                                "--server.address=127.0.0.1", f"--server.port={api_port}"], cwd=directory, env=env, stdout=log, stderr=log, start_new_session=True)
+                                "--server.address=127.0.0.1", f"--server.port={api_port}"], cwd=directory, env=api_env, stdout=log, stderr=log, start_new_session=True)
         processes.append(api)
         ready(f"http://127.0.0.1:{api_port}/actuator/health", api)
         # All fixture mutations target only the new disposable database and backend.
         def fixture_request(method, path, body=None, token=None):
             headers = {"Content-Type": "application/json"}
+            if path == "/api/auth/login":
+                with urllib.request.urlopen(f"http://127.0.0.1:{api_port}/api/auth/csrf") as csrf_response:
+                    csrf = json.loads(csrf_response.read())["token"]
+                    headers.update({"X-CSRF-TOKEN": csrf, "Cookie": "securepay_csrf=" + csrf})
             if token:
                 headers["Authorization"] = "Bearer " + token
             if path == "/api/admin/payments/funding":
@@ -131,7 +145,6 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
         funding_fixture = json.dumps({"adminToken": admin_token, "customerToken": funding_customer_token,
                                      "destinationId": funding_destination_id, "frozenId": funding_frozen_id,
                                      "pendingId": pending_funding_id, "pendingKey": pending_funding_key})
-        vite_port = port()
         proxy_env = {**os.environ, "BACKEND_PROXY_TARGET": f"http://127.0.0.1:{api_port}", "VITE_API_BASE_URL": "/api", "SECUREPAY_VITE_CACHE_DIR": str(Path(directory) / "vite-cache")}
         vite_log = open(Path(directory) / "vite.log", "w")
         # Vite 8 permits this independent proxy without stopping an existing developer server.
@@ -151,6 +164,11 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
         result = subprocess.run(["npm", "run", "test:integration"], cwd=frontend,
                                 env={**os.environ, "VITE_API_BASE_URL": f"http://127.0.0.1:{vite_port}/api", "SECUREPAY_TRANSFER_FIXTURE": transfer_fixture, "SECUREPAY_FUNDING_FIXTURE": funding_fixture}, capture_output=True, text=True)
         if result.returncode:
+            # Report only test identities/status summaries; never dump credential-bearing Axios configs.
+            clean = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout + result.stderr)
+            for line in clean.splitlines():
+                if re.match(r"^\s*(FAIL\s+src/|Test Files|Tests\s|AxiosError: Request failed with status code)", line):
+                    print(line, flush=True)
             raise RuntimeError("Real-backend auth/account/transfer test failed; detailed output withheld to avoid logging credentials")
         print(result.stdout)
         rows = run(["docker", "exec", name, "psql", "-U", "smoke", "-d", "securepay_auth_smoke", "-Atc",

@@ -15,15 +15,18 @@ import org.springframework.stereotype.Component;
 import com.securepay.entity.User;
 import com.securepay.enums.UserStatus;
 import com.securepay.repository.UserRepository;
+import com.securepay.repository.AuthSessionRepository;
 
 @Component
 public class SecurePayJwtAuthenticationConverter
         implements Converter<Jwt, AbstractAuthenticationToken> {
 
     private final UserRepository userRepository;
+    private final AuthSessionRepository sessions;
 
     public SecurePayJwtAuthenticationConverter(
-            UserRepository userRepository) {
+            UserRepository userRepository, AuthSessionRepository sessions) {
+        this.sessions=sessions;
 
         this.userRepository = userRepository;
     }
@@ -51,6 +54,11 @@ public class SecurePayJwtAuthenticationConverter
 
             throw invalidToken();
         }
+
+        UUID session;
+        try { session=UUID.fromString(jwt.getClaimAsString("sid")); }
+        catch(RuntimeException invalid) { throw invalidToken(); }
+        if(!sessions.active(session,userId,user.getRole().name())) throw invalidToken();
 
         SimpleGrantedAuthority authority =
                 new SimpleGrantedAuthority(

@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+test-results
+playwright-report
+.git
+.env
+.env.*
+**/*.pem
+**/*.key
+**/*.secret
+**/*.log
+README.md
+docs
+scripts

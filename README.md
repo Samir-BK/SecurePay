@@ -2,7 +2,7 @@
 
 SecurePay is an educational, simulated financial platform. **Phases 1–8 are complete
 within their documented scope**, including ML fraud assessment and administrator fraud
-review/audit management. **Phase 9 — Security Hardening and DevOps is next.** It does not
+review/audit management. **Phase 9 — Security Hardening and DevOps is implemented and validated locally (9.1–9.7); hosted CI verification is pending** ([report](docs/phase-9-completion.md)). It does not
 process real funds or connect to a real bank. Asynchronous admission stays disabled by
 default; completion is not approval for live activation. See [Phase 8 completion](docs/phase-8-completion.md).
 
@@ -127,7 +127,7 @@ The example contains placeholders, not usable signing credentials.
 | `DB_HOST`                | `localhost` in example      | Required host for a host-run backend                     |
 | `DB_PORT`                | `5434` in example           | Required host port; matches fixed Compose mapping        |
 | `JWT_SECRET`             | Replace locally             | Required Base64 signing secret, exactly 32 decoded bytes |
-| `JWT_EXPIRATION_SECONDS` | `900`                       | Token lifetime in seconds                                |
+| `JWT_EXPIRATION_SECONDS` | `300`                       | Token lifetime in seconds                                |
 | `JWT_ISSUER`             | `securepay`                 | Validated issuer                                         |
 | `JWT_AUDIENCE`           | `securepay-api`             | Validated audience                                       |
 
@@ -193,7 +193,10 @@ only from the validated JWT, with current database eligibility checks.
 | Method     | Route                                                                                                        | Access                                                          |
 | ---------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
 | POST       | `/api/auth/register`                                                                                         | Public registration                                             |
-| POST       | `/api/auth/login`                                                                                            | Public login                                                    |
+| POST       | `/api/auth/login`                                                                                            | Public login; CSRF required                                     |
+| GET        | `/api/auth/csrf`                                                                                             | Public CSRF bootstrap; no-store                                 |
+| POST       | `/api/auth/refresh`                                                                                          | Refresh cookie + CSRF; rotated session credentials              |
+| POST       | `/api/auth/logout`                                                                                           | Refresh cookie + CSRF; server revocation, 204                   |
 | GET        | `/api/users/me`                                                                                              | Authenticated user                                              |
 | POST / GET | `/api/accounts`                                                                                              | Active CUSTOMER; create/list owned accounts                     |
 | GET        | `/api/accounts/{id}`                                                                                         | Owned account                                                   |
@@ -241,7 +244,7 @@ acceptance balance snapshots, v2 request contracts and strict threshold/domain p
 synchronous behavior and earlier financial constraints are preserved. V9 adds one
 assessment-correlated review per payment and canonical append-only audits, with safe
 pending-only backfill. V10 adds audit-linked fenced execution intents and human-review
-posting gates without changing ML evidence. Applied V1–V10 must not be edited; future schema changes require forward migrations. V3 safely
+posting gates without changing ML evidence. V11 adds authentication sessions and refresh digests. V12 records privileged administrator provisioning without changing review audit. Applied V1–V12 must not be edited; future schema changes require forward migrations. V3 safely
 backfills zero-balance accounts and refuses nonzero legacy balances; those require a
 separate, explicit opening-accounting migration. New account creation provisions its customer ledger atomically.
 
@@ -389,6 +392,7 @@ for final counts, performance/accessibility evidence, branch review and limitati
 
 ## Documentation and technical debt
 
+- [Phase 9 completion, regression results and deployment prerequisites](docs/phase-9-completion.md)
 - [Phase 8 completion, validation and Phase 9 handoff](docs/phase-8-completion.md)
 - [Review architecture and migrations](docs/fraud-review-architecture.md)
 - [Review decisions and recovery](docs/fraud-review-decisions.md)
@@ -452,7 +456,62 @@ confirmed fixes, operational limits and remaining debt. Reproduce isolated verif
 `python3 ai-service/docker/verify-payment-lifecycle.py --phase8 --browser`; never target
 development data or treat test policies as live approval.
 
-**Phase 9 is next:** security/refresh/revocation design, rate limiting, secure admin
-provisioning, CI/CD and operational hardening. Manual assistive-technology/device checks,
-HA/load/restore qualification, restricted runtime roles, reassessment and durable reload/
-cross-tab uncertainty recovery remain open. No Phase 9 runtime work or activation is included.
+**Phase 9 is validated locally:** 9.1–9.7 cover the threat model, sessions, API/role/secret
+controls, hardened images, gated CI/image publication, monitoring and a full regression of
+1,605 tests plus 34 infrastructure checks on 25 December 2026. Hosted CI, CodeQL and GHCR
+publication are not yet verified, and no live deployment or cutover is authorized. See
+[Phase 9 completion](docs/phase-9-completion.md).
+
+## Phase 9.2 authentication and session management
+
+PostgreSQL-backed sessions and hashed, rotating refresh credentials are implemented in V11.
+Five-minute access JWTs remain memory-only in the browser; backend requests require both
+current user eligibility and a live session. HttpOnly/Secure/Strict refresh cookies support
+restoration and server logout, protected by CSRF and exact Origin/CORS rules. No financial
+POST is automatically retried, and existing uncertain-payment recovery is preserved.
+See [session contracts, local HTTP setup, tests and limitations](docs/authentication-sessions.md).
+For loopback HTTP development set `AUTH_COOKIE_SECURE=false` explicitly in the backend
+environment; use HTTPS with Secure cookies outside loopback. Phase 9 has seven milestones;
+[PLAN.md](PLAN.md) tracks focused evidence and the remaining work. Async admission stays off.
+
+## Phase 9.3 API security and management
+
+Bounded process-local rate limits return JSON 429 with Retry-After. Requests have strict JSON,
+body/parser bounds, safe authentication errors and security headers. Administrator creation
+and migrations are offline commands; V12 records append-only provisioning evidence. The
+`deployment` profile enforces runtime database restrictions and authenticated transport
+configuration. Existing Compose volumes/ports and development data remain untouched.
+See [setup, commands, grants, secrets and deployment limitations](docs/api-security-and-deployment.md).
+Remote TLS/ACL deployment and full regression remain separate qualification; async stays off.
+
+## Phase 9.4 containers and CI
+
+Backend/frontend/fraud images use multi-stage builds, pinned base digests, non-root execution
+and health probes. The opt-in `compose.container.yaml` stack uses separate database roles,
+external file secrets, read-only app containers and a same-origin Nginx frontend. Base local
+Compose behavior and development data remain unchanged. See [container setup and CI](docs/containers-and-ci.md).
+
+GitHub Actions validates Java, React, Python, offline ML and containers in parallel. Successful
+trusted main pushes may publish versioned amd64/arm64 images to GHCR; PRs do not receive
+publishing authority. No Rahti deployment is added; async admission stays off. Security scanning now gates publication (see below).
+
+## Automated security checks (9.5)
+
+CI includes CodeQL for Java, TypeScript/JavaScript and Python; checksum-pinned Trivy scans
+source dependencies/secrets, configuration and both architectures of each deployable image.
+Dependabot proposes weekly updates. CycloneDX SBOMs and sanitized findings accompany the
+exact scanned archives; publication cannot rebuild past the gates. HIGH/CRITICAL findings
+(including unfixed findings) block unless covered by a reviewed, exact, expiring exception;
+secrets always block. Current fraud-image scans report 53 HIGH and zero CRITICAL findings on both architectures;
+these are now covered only by [reviewed 30-day exceptions](docs/security-exceptions.md). See the [remediation and package inventory](docs/fraud-container-security.md). Hosted checks
+and GHCR delivery remain unverified locally. See [policy, local evidence and commands](docs/security-scanning.md).
+
+## Monitoring and observability (9.6)
+
+An opt-in [monitoring overlay](docs/monitoring-and-observability.md) adds internal Prometheus,
+a minimal authenticated loopback Grafana and three provisioned dashboards for performance,
+payments and fraud. Dedicated file-backed scrape credentials grant no financial API access.
+Metrics use bounded labels and aggregate committed states; allowlisted structured logs correlate
+HTTP/payment/Kafka work without customer data or credentials. Async remains disabled.
+The gate rejects CRITICAL, fixable HIGH and unreviewed findings. Fraud OS exceptions expire
+22 January 2027; monitoring image findings receive no exceptions and can still block publication.

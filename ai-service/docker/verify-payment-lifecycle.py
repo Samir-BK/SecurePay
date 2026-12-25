@@ -101,14 +101,17 @@ def main():
             raise AssertionError("Isolated fraud service did not become ready")
 
         processes = []
-        java_env = {k:v for k,v in env.items() if not k.startswith(("SPRING_","JWT_","SECUREPAY_","OUTBOX_","TRANSFER_","FRAUD_"))
+        java_env = {k:v for k,v in env.items() if not k.startswith(("SPRING_","JWT_","AUTH_","SECUREPAY_","OUTBOX_","TRANSFER_","FRAUD_"))
                     and k not in ("JAVA_TOOL_OPTIONS","JDK_JAVA_OPTIONS","_JAVA_OPTIONS")}
-        java_env.update(DB_HOST="127.0.0.1", DB_PORT=str(database_port), DB_NAME=env["DB_NAME"],
+        vite_port=port()
+        java_env.update(AUTH_COOKIE_SECURE="false", AUTH_ALLOWED_ORIGINS=f"http://127.0.0.1:{vite_port}", DB_HOST="127.0.0.1", DB_PORT=str(database_port), DB_NAME=env["DB_NAME"],
             DB_USERNAME=env["DB_USERNAME"], DB_PASSWORD=env["DB_PASSWORD"],
             JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode(),JWT_EXPIRATION_SECONDS="900",
             SECUREPAY_KAFKA_ENABLED="true",KAFKA_BOOTSTRAP_SERVERS=f"127.0.0.1:{broker_port}",
             OUTBOX_PUBLISHER_ENABLED="true",OUTBOX_PUBLISHER_POLL_INTERVAL="200ms",
             FRAUD_CONSUMER_ENABLED="true",TRANSFER_ASYNC_ENABLED="true",
+            # Every fixture and browser shares one loopback peer; limiter behavior has dedicated backend tests.
+            API_AUTH_PER_MINUTE="10000",API_REQUESTS_PER_MINUTE="100000",API_SENSITIVE_PER_MINUTE="10000",
             TRANSFER_FRAUD_POLICY_VERSION="verified-rf-disposable-test",SPRING_CONFIG_LOCATION="classpath:/application.properties")
         api_port = port()
         api_url = f"http://127.0.0.1:{api_port}"
@@ -132,6 +135,10 @@ def main():
 
         def request(method,path,body=None,token=None,key=None):
             headers={"Content-Type":"application/json"}
+            if path=="/api/auth/login":
+                with urllib.request.urlopen(api_url+"/api/auth/csrf") as csrf_response:
+                    csrf=json.loads(csrf_response.read())["token"]
+                    headers.update({"X-CSRF-TOKEN":csrf,"Cookie":"securepay_csrf="+csrf})
             if token:headers["Authorization"]="Bearer "+token
             if key:headers["Idempotency-Key"]=key
             req=urllib.request.Request(api_url+path,data=json.dumps(body,default=str).encode() if body is not None else None,
@@ -342,7 +349,7 @@ def main():
             scenarios.append("broker outage, synchronous funding compatibility and durable relay restart recovery")
 
             if args.browser:
-                vite_port=port();vite_log=open(folder/"vite.log","w")
+                vite_log=open(folder/"vite.log","w")
                 vite_env={**env,"BACKEND_PROXY_TARGET":api_url,"VITE_API_BASE_URL":"/api","SECUREPAY_VITE_CACHE_DIR":str(folder/"vite-cache")}
                 vite=subprocess.Popen(["npm","run","dev","--","--port",str(vite_port),"--bypass-lock"],cwd=ROOT/"frontend",
                     env=vite_env,stdout=vite_log,stderr=vite_log,start_new_session=True);processes.append(vite)

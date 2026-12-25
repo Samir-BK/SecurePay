@@ -14,7 +14,7 @@ class PipelineTelemetryTest {
         telemetry.latency(PipelineTelemetry.Path.CONSUMER,System.nanoTime());
         assertThat(registry.get("securepay.pipeline.processing").timer().count()).isEqualTo(1);
         assertThat(registry.getMeters()).allSatisfy(meter -> assertThat(meter.getId().getTags()).allSatisfy(tag ->
-            assertThat(tag.getKey()).isIn("path","outcome","state")));
+            assertThat(tag.getKey()).isIn("path","outcome","state","type")));
         assertThat(registry.get("securepay.pipeline.events").tag("path","consumer").tag("outcome","duplicate").counter().count()).isEqualTo(1);
     }
     @Test void rolledBackWorkDoesNotIncrementCommittedCounters() {

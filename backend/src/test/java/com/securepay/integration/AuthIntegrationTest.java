@@ -37,6 +37,11 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
         userRepository.deleteAll();
     }
 
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder post(String path) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+            .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf());
+    }
+
     private String registrationBody() {
         return """
                 {
@@ -177,7 +182,7 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.expiresIn").value(900))
+                .andExpect(jsonPath("$.expiresIn").value(org.hamcrest.Matchers.allOf(org.hamcrest.Matchers.greaterThan(0),org.hamcrest.Matchers.lessThanOrEqualTo(900))))
                 .andExpect(jsonPath("$.user.email").value(EMAIL))
                 .andExpect(jsonPath("$.user.role").value("CUSTOMER"))
                 .andExpect(jsonPath("$.user.passwordHash").doesNotExist());

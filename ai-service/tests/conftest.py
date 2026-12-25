@@ -69,6 +69,7 @@ def bundle_factory():
 def disable_kafka_environment(monkeypatch):
     # Unit tests must not inherit an opt-in to a developer's real broker.
     monkeypatch.setenv("FRAUD_KAFKA_ENABLED", "false")
+    monkeypatch.setenv("FRAUD_METRICS_ENABLED", "false")
 
 
 @pytest.fixture

@@ -57,6 +57,9 @@ class EventDrivenPaymentHttpIntegrationTest {
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
         byte[] key=new byte[32];new SecureRandom().nextBytes(key);String secret=Base64.getEncoder().encodeToString(key);
         registry.add("securepay.jwt.secret",() -> secret);registry.add("spring.kafka.bootstrap-servers",kafka::getBootstrapServers);
+        // This suite drives many real HTTP logins and payments from one loopback peer; limits have their own tests.
+        registry.add("securepay.api.auth-per-minute",() -> 10000);registry.add("securepay.api.requests-per-minute",() -> 100000);
+        registry.add("securepay.api.sensitive-per-minute",() -> 10000);
     }
     private static final JsonMapper JSON=JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
     @Value("${local.server.port}") int port;
@@ -111,6 +114,11 @@ class EventDrivenPaymentHttpIntegrationTest {
     }
     private Reply send(String method,String path,String token,String key,String body) throws Exception {
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).timeout(Duration.ofSeconds(15)).header("Accept","application/json");
+        if (path.equals("/api/auth/login")) {
+            var csrfResponse = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/csrf")).GET().build(), HttpResponse.BodyHandlers.ofString());
+            String csrf = JSON.readTree(csrfResponse.body()).path("token").asString();
+            builder.header("X-CSRF-TOKEN", csrf).header("Cookie", "securepay_csrf=" + csrf);
+        }
         if(token!=null) builder.header("Authorization","Bearer "+token);
         if(key!=null) builder.header("Idempotency-Key",key);
         if(body!=null) builder.header("Content-Type","application/json");

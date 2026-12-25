@@ -24,4 +24,6 @@ public record RegisterRequest(
           message = "Password must be between 12 and 72 characters")
     String password
 
-) {}
+) {
+    @Override public String toString() { return "RegisterRequest[redacted]"; }
+}

@@ -9,6 +9,8 @@ from .errors import FailureCode, FraudServiceError
 from .model_loader import LoadedModel
 from .schemas import Decision, Prediction, TransferFeatures
 
+from app import observability as obs
+
 logger = logging.getLogger(__name__)
 
 
@@ -25,6 +27,17 @@ class Predictor:
         return self._ready.is_set()
 
     def predict(self, inputs: TransferFeatures | dict) -> Prediction:
+        started=obs.perf_counter()
+        try:
+            result=self._predict(inputs)
+            obs.INFERENCE.labels(result.outcome.value.lower()).inc()
+            return result
+        except FraudServiceError:
+            obs.INFERENCE.labels("failed").inc()
+            raise
+        finally:obs.INFERENCE_SECONDS.observe(obs.perf_counter()-started)
+
+    def _predict(self, inputs: TransferFeatures | dict) -> Prediction:
         # Revalidate even prebuilt/model_construct instances; never rely only on type annotations.
         try:
             values = {name: getattr(inputs, name, None) for name in TransferFeatures.model_fields} if isinstance(inputs, TransferFeatures) else inputs

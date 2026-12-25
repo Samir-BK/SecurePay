@@ -1,6 +1,9 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { authApi } from '@/api/auth'
+import { env } from '@/config/env'
+import { authResponseSchema } from '@/schemas/auth'
+import { z } from 'zod'
 import { accountsApi } from '@/api/accounts'
 import { bindSession } from '@/api/session'
 import { formatMoney, sumBalances } from '@/utils/money'
@@ -17,7 +20,21 @@ async function customer() {
     password: password(),
   }
   await authApi.register(input)
-  return authApi.login({ email: input.email, password: input.password })
+  // Separate cookie jars/devices: ownership checks require both sessions to remain active.
+  const csrf = z
+    .object({ token: z.string() })
+    .parse(await fetch(`${env.VITE_API_BASE_URL}/auth/csrf`).then((response) => response.json()))
+  const response = await fetch(`${env.VITE_API_BASE_URL}/auth/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-TOKEN': csrf.token,
+      Cookie: `securepay_csrf=${csrf.token}`,
+    },
+    body: JSON.stringify({ email: input.email, password: input.password }),
+  })
+  if (!response.ok) throw new Error('Independent fixture login failed')
+  return authResponseSchema.parse(await response.json())
 }
 async function failureStatus(operation: () => Promise<unknown>) {
   try {
