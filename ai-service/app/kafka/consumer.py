@@ -8,6 +8,7 @@ from .errors import KafkaFailure, KafkaFailureCode
 from .producer import AssessmentProducer
 from .retry import RetryPolicy
 from app.risk_logging import event
+from app.observability import record_span
 
 logger = logging.getLogger(__name__)
 
@@ -131,32 +132,33 @@ class KafkaWorker:
                     raise KafkaFailure(KafkaFailureCode.CONSUMPTION_FAILED)
                 if self._stop.is_set():
                     break
-                deadline = monotonic() + self.settings.processing_timeout_seconds
-                dead_lettered = self.recovery.handle(message.topic(),message.partition(),message.offset(),message.key(),message.value(),
-                                     producer,self._stop,deadline)
-                if self._stop.is_set():
-                    break
-                if monotonic() >= deadline:
-                    raise KafkaFailure(KafkaFailureCode.PROCESSING_TIMEOUT)
-                # Commit only this record's next offset, never the consumer's fetched/stored positions.
-                expected = TopicPartition(message.topic(), message.partition(), message.offset() + 1)
-                for attempt in range(1,self.settings.infrastructure_max_attempts+1):
-                    try:
-                        result = consumer.commit(offsets=[expected], asynchronous=False)
-                        if (len(result) != 1 or result[0].error is not None or result[0].topic != expected.topic
-                            or result[0].partition != expected.partition or result[0].offset != expected.offset):
-                            raise ValueError("Offset commit not confirmed")
+                with record_span(message.key()) as observation:
+                    deadline = monotonic() + self.settings.processing_timeout_seconds
+                    dead_lettered = self.recovery.handle(message.topic(),message.partition(),message.offset(),message.key(),message.value(),
+                                         producer,self._stop,deadline)
+                    if self._stop.is_set():
                         break
-                    except Exception:
-                        event(logging.WARNING,'COMMIT_FAILED',phase='offset',attempt=attempt)
-                        if attempt==self.settings.infrastructure_max_attempts or monotonic()>=deadline:
-                            raise KafkaFailure(KafkaFailureCode.COMMIT_FAILED) from None
-                        if self._stop.wait(min(self.retry.delay(attempt),max(0,deadline-monotonic()))):
-                            raise KafkaFailure(KafkaFailureCode.STOPPED)
-                if dead_lettered:
-                    # Confirmed DLQ is a committed disposition, not a skipped input; stop for intervention.
-                    raise KafkaFailure(KafkaFailureCode.DEAD_LETTERED,transient=False)
-
+                    if monotonic() >= deadline:
+                        raise KafkaFailure(KafkaFailureCode.PROCESSING_TIMEOUT)
+                    # Commit only this record's next offset, never the consumer's fetched/stored positions.
+                    expected = TopicPartition(message.topic(), message.partition(), message.offset() + 1)
+                    for attempt in range(1,self.settings.infrastructure_max_attempts+1):
+                        try:
+                            result = consumer.commit(offsets=[expected], asynchronous=False)
+                            if (len(result) != 1 or result[0].error is not None or result[0].topic != expected.topic
+                                or result[0].partition != expected.partition or result[0].offset != expected.offset):
+                                raise ValueError("Offset commit not confirmed")
+                            break
+                        except Exception:
+                            event(logging.WARNING,'COMMIT_FAILED',phase='offset',attempt=attempt)
+                            if attempt==self.settings.infrastructure_max_attempts or monotonic()>=deadline:
+                                raise KafkaFailure(KafkaFailureCode.COMMIT_FAILED) from None
+                            if self._stop.wait(min(self.retry.delay(attempt),max(0,deadline-monotonic()))):
+                                raise KafkaFailure(KafkaFailureCode.STOPPED)
+                    observation["outcome"]="dead_lettered" if dead_lettered else "acknowledged"
+                    if dead_lettered:
+                        # Confirmed DLQ is a committed disposition, not a skipped input; stop for intervention.
+                        raise KafkaFailure(KafkaFailureCode.DEAD_LETTERED,transient=False)
         except KafkaFailure as failure:
             if not (failure.code == KafkaFailureCode.STOPPED and self._stop.is_set()):
                 self._fail(failure.code)
