@@ -65,7 +65,7 @@ class Client:
         self.token=body["accessToken"]
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument("--build",action="store_true");parser.add_argument("--synthetic-model",action="store_true")
+    parser=argparse.ArgumentParser();parser.add_argument("--build",action="store_true");parser.add_argument("--synthetic-model",action="store_true");parser.add_argument("--monitoring",action="store_true")
     args=parser.parse_args()
     suffix=secrets.token_hex(6); project="securepay-container-test-"+suffix
     backend=os.environ.get("BACKEND_IMAGE",project+"-backend:local")
@@ -74,6 +74,8 @@ def main():
     env={key:value for key,value in os.environ.items() if not key.startswith(("COMPOSE_","DB_","JWT_","AUTH_","FRAUD_","FINANCIAL_","APP_","POSTGRES_","SPRING_","KAFKA_","API_","SERVER_"))}
     env.update(DB_NAME="securepay_test",DB_USERNAME="securepay_runtime",DB_PASSWORD="",APP_HTTP_PORT=str(free_port()),
         APP_POSTGRES_PORT=str(free_port()),BACKEND_IMAGE=backend,FRONTEND_IMAGE=frontend,FRAUD_IMAGE=fraud)
+    if args.monitoring:
+        env["GRAFANA_PORT"]=str(free_port());env["GRAFANA_IMAGE"]=project+"-grafana:monitoring-test"
     fraud_name=project+"-risk"; negative_name=project+"-invalid"
     with tempfile.TemporaryDirectory(prefix="securepay-container-") as temporary:
         folder=Path(temporary)
@@ -82,7 +84,11 @@ def main():
             path=folder/name;path.write_text(value);path.chmod(0o644)
             # Parent is 0700; bind-secret readers inside non-root containers need file read permission.
             env[name]=str(path)
+        if args.monitoring:
+            for name in ("METRICS_SCRAPE_TOKEN_FILE","GRAFANA_ADMIN_PASSWORD_FILE"):
+                path=folder/name;path.write_text(secrets.token_urlsafe(32));path.chmod(0o644);env[name]=str(path)
         base=["docker","compose","--env-file","/dev/null","-p",project,"-f",str(ROOT/"compose.yaml"),"-f",str(ROOT/"compose.container.yaml")]
+        if args.monitoring:base += ["-f",str(ROOT/"compose.monitoring.yaml"),"--profile","monitoring"]
         def compose(*items,check=True,data=None):return command(base+list(items),env=env,check=check,data=data)
         def sql(query):return compose("exec","-T","postgres","psql","-U","postgres","-d",env["DB_NAME"],"-Atc",query).stdout.strip()
         try:
@@ -95,6 +101,9 @@ def main():
                     command(["docker","build","-t",image,str(ROOT/context)],env=env)
             print("Starting isolated PostgreSQL, migrator, backend and frontend",flush=True)
             compose("up","-d","--wait","--wait-timeout","240","frontend")
+            if args.monitoring:
+                compose("build","grafana")
+                compose("up","-d","--wait","--wait-timeout","180","prometheus","grafana")
             for service in ("backend","frontend"):
                 container=compose("ps","-q",service).stdout.strip()
                 details=json.loads(command(["docker","inspect",container]).stdout)[0]
@@ -102,7 +111,7 @@ def main():
                 assert details["HostConfig"]["ReadonlyRootfs"] and "ALL" in details["HostConfig"]["CapDrop"]
                 assert details["State"]["Health"]["Status"]=="healthy"
             base_url="http://127.0.0.1:"+env["APP_HTTP_PORT"]
-            anonymous=Client(base_url)
+            anonymous=Client("http://127.0.0.1:"+env["APP_HTTP_PORT"])
             code,page,headers=anonymous.request("GET","/payments/deep-link")
             assert code==200 and b'<div id="root">' in page and headers.get("Content-Security-Policy")
             assert anonymous.request("GET","/actuator/health")[0]==404
@@ -110,10 +119,10 @@ def main():
             admin_password=secrets.token_urlsafe(24)
             admin_input=dict(firstName="Container",lastName="Admin",email=suffix+"@admin.example.test",password=admin_password,reason="Disposable container smoke verification")
             compose("run","--rm","-T","migrate","provision-admin",data=json.dumps(admin_input))
-            admin=Client(base_url);admin.login(admin_input["email"],admin_password)
+            admin=Client("http://127.0.0.1:"+env["APP_HTTP_PORT"]);admin.login(admin_input["email"],admin_password)
             customers=[]
             for index in range(2):
-                client=Client(base_url);password=secrets.token_urlsafe(24);email=f"{suffix}-{index}@customer.example.test"
+                client=Client("http://127.0.0.1:"+env["APP_HTTP_PORT"]);password=secrets.token_urlsafe(24);email=f"{suffix}-{index}@customer.example.test"
                 assert client.request("POST","/api/auth/register",dict(firstName="Container",lastName="Customer",email=email,password=password))[0]==201
                 client.login(email,password)
                 code,account,_=client.request("POST","/api/accounts");assert code==201
@@ -160,9 +169,23 @@ open('/fixture/metadata.json','w').write(json.dumps(dict(model_version='1.0.0',f
             command(["docker","run","-d","--name",fraud_name,"--read-only","--tmpfs","/tmp:size=64m","--cap-drop","ALL","--security-opt","no-new-privileges:true",
                 "-p",f"127.0.0.1:{fraud_port}:8000","-v",str(model)+":/models/model.joblib:ro","-v",str(metadata)+":/models/metadata.json:ro",
                 "-e","FRAUD_KAFKA_ENABLED=false","-e","FRAUD_MODEL_PATH=/models/model.joblib","-e","FRAUD_METADATA_PATH=/models/metadata.json",
-                "-e","FRAUD_EXPECTED_SHA256="+model_hash,"-e","FRAUD_EXPECTED_METADATA_SHA256="+metadata_hash,"-e","FRAUD_MODEL_VERSION=1.0.0",fraud])
+                "-e","FRAUD_EXPECTED_SHA256="+model_hash,"-e","FRAUD_EXPECTED_METADATA_SHA256="+metadata_hash,"-e","FRAUD_MODEL_VERSION=1.0.0",
+                *(["--network",project+"_default","-e","FRAUD_METRICS_ENABLED=true",
+                   "-e","METRICS_SCRAPE_TOKEN_FILE=/run/secrets/metrics-token","-v",env["METRICS_SCRAPE_TOKEN_FILE"]+":/run/secrets/metrics-token:ro"] if args.monitoring else []),fraud])
+            if args.monitoring:command(["docker","network","connect","--alias","fraud-service",project+"_monitoring",fraud_name])
             until(lambda:urllib.request.urlopen(f"http://127.0.0.1:{fraud_port}/health",timeout=2).status==200)
             assert Client(f"http://127.0.0.1:{fraud_port}").request("GET","/ready")[0]==200
+            footprint="""import os,pathlib,subprocess,locale,importlib.util
+assert os.getuid()==10001 and os.environ['LC_ALL']=='C.UTF-8'
+assert importlib.util.find_spec('pip') is None
+assert not pathlib.Path('/usr/lib/systemd/systemd-homed').exists()
+assert subprocess.run(['perl','-MArchive::Tar','-e','1'],capture_output=True).returncode!=0
+assert not pathlib.Path('/usr/lib/locale/yi_US').exists()
+try:locale.setlocale(locale.LC_CTYPE,'yi_US.CP1255')
+except locale.Error:pass
+else:raise AssertionError('Affected locale unexpectedly present')
+"""
+            command(['docker','exec',fraud_name,'python','-c',footprint])
             negative_port=free_port()
             command(["docker","run","-d","--name",negative_name,"-p",f"127.0.0.1:{negative_port}:8000",
                 "--read-only","--tmpfs","/tmp:size=32m","--cap-drop","ALL","--security-opt","no-new-privileges:true",
@@ -173,13 +196,44 @@ open('/fixture/metadata.json','w').write(json.dumps(dict(model_version='1.0.0',f
             assert hashlib.sha256(model.read_bytes()).hexdigest()==model_hash
             assert hashlib.sha256(metadata.read_bytes()).hexdigest()==metadata_hash
             print("Fraud image readiness and fail-closed missing-model startup passed; mounted artifacts unchanged",flush=True)
+            if args.monitoring:
+                from urllib.parse import quote
+                grafana="http://127.0.0.1:"+env["GRAFANA_PORT"]
+                auth=base64.b64encode(("monitor:"+Path(env["GRAFANA_ADMIN_PASSWORD_FILE"]).read_text()).encode()).decode()
+                def admin_get(path):
+                    request=urllib.request.Request(grafana+path,headers={"Authorization":"Basic "+auth})
+                    with urllib.request.urlopen(request,timeout=10) as response:return json.load(response)
+                def query(expression):
+                    return admin_get("/api/datasources/proxy/uid/securepay-prometheus/api/v1/query?query="+quote(expression,safe=""))["data"]["result"]
+                until(lambda:len(query('up{job=~"securepay-backend|securepay-fraud"}'))==2 and all(row['value'][1]=='1' for row in query('up{job=~"securepay-backend|securepay-fraud"}')),timeout=90)
+                until(lambda:query('sum(securepay_payments_records{state="completed"})')[0]['value'][1]=='2',timeout=45)
+                assert query('securepay_fraud_ready')[0]['value'][1]=='1'
+                dashboards=admin_get('/api/search?type=dash-db')
+                assert {d['uid'] for d in dashboards}=={'securepay-system','securepay-payments','securepay-fraud'}
+                for dashboard in dashboards:
+                    data=admin_get('/api/dashboards/uid/'+dashboard['uid'])['dashboard']
+                    assert data['panels'] and all(panel['datasource']['uid']=='securepay-prometheus' for panel in data['panels'])
+                assert Client(f"http://127.0.0.1:{fraud_port}").request('GET','/metrics')[0]==401
+                probe="""import urllib.request,urllib.error
+from pathlib import Path
+token=Path('/run/secrets/metrics-token').read_text()
+for path,expected in [('/actuator/prometheus',200),('/api/accounts',401)]:
+ req=urllib.request.Request('http://backend:8080'+path,headers={'Authorization':'Bearer '+token})
+ try:r=urllib.request.urlopen(req,timeout=5)
+ except urllib.error.HTTPError as error:r=error
+ assert r.status==expected
+"""
+                command(['docker','exec',fraud_name,'python','-c',probe])
+                assert Client("http://127.0.0.1:"+env["APP_HTTP_PORT"]).request('GET','/actuator/prometheus')[0]==404
+                print('Monitoring smoke passed: both scrape targets up, three provisioned dashboards, committed payment counts and credential isolation verified',flush=True)
+
         except Exception:
             logs=compose("logs","--no-color","--tail","100","backend",check=False).stdout
             if "permission denied for table bank_accounts" in logs:
                 print("Backend confirmed bank_accounts permission denial",flush=True)
             raise
         finally:
-            compose("down","--volumes","--remove-orphans",check=False)
             command(["docker","rm","-f",fraud_name,negative_name],check=False)
+            compose("down","--volumes","--remove-orphans",check=False)
 
 if __name__=="__main__": main()
