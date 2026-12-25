@@ -65,6 +65,7 @@ public final class OutboxPublisher {
                 long started=System.nanoTime();
                 var heartbeat=heartbeats.scheduleAtFixedRate(() -> renew(event),
                         settings.heartbeatInterval().toMillis(),settings.heartbeatInterval().toMillis(),TimeUnit.MILLISECONDS);
+                var correlation=PaymentLogContext.open(event.paymentId());
                 try {
                     validator.validate(event);
                     if (event.attempts()>=10 || event.createdAt().plus(Duration.ofMinutes(5)).isBefore(clock.instant()))
@@ -86,7 +87,7 @@ public final class OutboxPublisher {
                     circuitOpenUntil=clock.instant().plus(settings.circuitCooldown());
                     log.warn("Outbox delivery deferred eventId={} code=ACK_UNCERTAIN",event.id());
                     break;
-                } finally { heartbeat.cancel(false);telemetry.latency(path,started); }
+                } finally { heartbeat.cancel(false);telemetry.latency(path,started);correlation.close(); }
             }
         } catch (RuntimeException databaseUnavailable) {
             telemetry.signal(PipelineTelemetry.Path.OUTBOX,PipelineTelemetry.Outcome.FAILED);
