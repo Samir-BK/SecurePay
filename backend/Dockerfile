@@ -7,8 +7,8 @@ RUN chmod +x mvnw
 COPY src/main src/main
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -ntp -DskipTests package
 
-FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
-RUN apk add --no-cache curl && addgroup -g 10001 securepay && adduser -D -H -u 10001 -G securepay securepay
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70 AS runtime
+RUN apk upgrade --no-cache && apk add --no-cache curl && addgroup -g 10001 securepay && adduser -D -H -u 10001 -G securepay securepay
 WORKDIR /app
 COPY --from=build /build/target/securepay-0.0.1-SNAPSHOT.jar /app/application.jar
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
