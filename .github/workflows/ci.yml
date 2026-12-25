@@ -117,6 +117,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false }
+      - name: Free runner disk space for source builds
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: { python-version: "${{ env.PYTHON_VERSION }}" }
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -134,6 +136,15 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: { python-version: "${{ env.PYTHON_VERSION }}" }
       - run: python infrastructure/security/scan.py install --dest "$RUNNER_TEMP/trivy"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      # Trivy reads POMs from the local repository; fetching them itself gets rate limited by Maven Central.
+      - run: ./mvnw -B -ntp dependency:resolve
+        working-directory: backend
       - run: python infrastructure/security/scan.py source --trivy "$RUNNER_TEMP/trivy" --cache "$RUNNER_TEMP/trivy-cache" --output "$RUNNER_TEMP/security"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -256,6 +267,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: { persist-credentials: false }
+      - name: Free runner disk space for source builds
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with: { python-version: "${{ env.PYTHON_VERSION }}" }
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
