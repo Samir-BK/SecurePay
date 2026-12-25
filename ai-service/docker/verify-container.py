@@ -93,6 +93,17 @@ def main():
                         "--config", "unclean.leader.election.enable=false")
             compose("up", "-d", "--wait", "fraud-service")
             wait_ready()
+            # Runtime footprint and trust roots must survive base-image changes.
+            python("import importlib.util,ssl,sqlite3,ctypes,confluent_kafka,psycopg; "
+                "assert importlib.util.find_spec('pip') is None; "
+                "assert ssl.create_default_context().cert_store_stats()['x509_ca'] > 0; "
+                "ctypes.CDLL('libstdc++.so.6'); sqlite3.connect(':memory:').execute('SELECT 1')")
+            # Evidence required by the exact, expiring OS advisory exceptions.
+            python("import os,pathlib,subprocess,locale; "
+                "assert os.environ['LC_ALL']=='C.UTF-8'; "
+                "assert not pathlib.Path('/usr/lib/systemd/systemd-homed').exists(); "
+                "assert subprocess.run(['perl','-MArchive::Tar','-e','1'],capture_output=True).returncode!=0; "
+                "assert not pathlib.Path('/usr/lib/locale/yi_US').exists()")
             assert python("import os; print(os.getuid())") == "10001"
             assert python("import os; print('FRAUD_DB_MIGRATION_PASSWORD_FILE' in os.environ)") == "False"
             assert python("import pathlib; print(pathlib.Path('/run/secrets/risk_migrator_password').exists())") == "False"
@@ -139,6 +150,8 @@ def main():
             assert "Application shutdown complete" in compose("logs", "--no-color", "fraud-service").stdout
             assert stopped["Config"]["User"] == "10001:10001"
             assert stopped["HostConfig"]["ReadonlyRootfs"]
+            assert not stopped["HostConfig"]["Privileged"] and "ALL" in stopped["HostConfig"]["CapDrop"]
+            assert "no-new-privileges:true" in stopped["HostConfig"]["SecurityOpt"]
             assert all(not m["RW"] for m in stopped["Mounts"] if m["Destination"].startswith("/models/"))
             # Recreate containers, retaining only this test project's volumes.
             compose("up", "-d", "--force-recreate", "risk-postgres")
