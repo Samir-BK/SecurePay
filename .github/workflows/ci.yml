@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, "feature/**"]
   workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
 permissions:
   contents: read
 concurrency:
@@ -64,6 +66,19 @@ jobs:
       - run: python -m pip check
       # Ordinary tests use synthetic fixtures; real broker/DB matrices remain the final regression gate.
       - run: python -m pytest -q -m 'not integration'
+      - name: Scan resolved Python environment (including transitive dependencies)
+        run: |
+          mkdir -p "$RUNNER_TEMP/python-environment"
+          python -m pip freeze --all > "$RUNNER_TEMP/python-environment/requirements.txt"
+          python ../infrastructure/security/scan.py install --dest "$RUNNER_TEMP/trivy"
+          "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 15m fs --ignorefile '' --scanners vuln --format json --output "$RUNNER_TEMP/python.raw.json" "$RUNNER_TEMP/python-environment"
+          python ../infrastructure/security/scan.py gate --kind trivy --scope python/fraud --report "$RUNNER_TEMP/python.raw.json" --output "$RUNNER_TEMP/python.summary.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: python-security-fraud
+          path: ${{ runner.temp }}/python.summary.json
+          retention-days: 14
   offline-ml:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -83,6 +98,19 @@ jobs:
       - run: python -m pytest -q
         env:
           MLFLOW_ENABLE_TELEMETRY: "false"
+      - name: Scan resolved Python environment (including transitive dependencies)
+        run: |
+          mkdir -p "$RUNNER_TEMP/python-environment"
+          python -m pip freeze --all > "$RUNNER_TEMP/python-environment/requirements.txt"
+          python ../infrastructure/security/scan.py install --dest "$RUNNER_TEMP/trivy"
+          "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 15m fs --ignorefile '' --scanners vuln --format json --output "$RUNNER_TEMP/python.raw.json" "$RUNNER_TEMP/python-environment"
+          python ../infrastructure/security/scan.py gate --kind trivy --scope python/offline-ml --report "$RUNNER_TEMP/python.raw.json" --output "$RUNNER_TEMP/python.summary.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: python-security-offline-ml
+          path: ${{ runner.temp }}/python.summary.json
+          retention-days: 14
   containers:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -94,17 +122,79 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - run: python -m pip install -r infrastructure/requirements-ci.txt
       - run: python -m unittest discover -s infrastructure/tests -v
-      - run: python infrastructure/verify-containers.py --build
+      - run: python infrastructure/verify-containers.py --build --synthetic-model --monitoring
         env:
           DOCKER_DEFAULT_PLATFORM: linux/amd64
-  publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.fork == false
-    needs: [backend, frontend, fraud, offline-ml, containers]
+  source-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - run: python infrastructure/security/scan.py install --dest "$RUNNER_TEMP/trivy"
+      - run: python infrastructure/security/scan.py source --trivy "$RUNNER_TEMP/trivy" --cache "$RUNNER_TEMP/trivy-cache" --output "$RUNNER_TEMP/security"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: source-security-summary
+          path: ${{ runner.temp }}/security/*.summary.json
+          retention-days: 14
+  codeql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     permissions:
       contents: read
-      packages: write
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: java-kotlin, build: manual }
+          - { language: javascript-typescript, build: none }
+          - { language: python, build: none }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: matrix.language == 'java-kotlin'
+        with: { distribution: temurin, java-version: "21" }
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build }}
+          config-file: .github/codeql/codeql-config.yml
+      - run: ./mvnw -B -ntp -DskipTests compile
+        working-directory: backend
+        if: matrix.language == 'java-kotlin'
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          output: ${{ runner.temp }}/codeql
+          upload: always
+          wait-for-processing: true
+      - name: Gate CodeQL results independently of alert upload
+        env:
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          shopt -s nullglob
+          reports=("$RUNNER_TEMP"/codeql/*.sarif)
+          test "${#reports[@]}" -gt 0
+          for report in "${reports[@]}"; do
+            python infrastructure/security/scan.py gate --kind codeql --scope "codeql/$LANGUAGE" --report "$report" --output "$report.summary.json"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: codeql-summary-${{ matrix.language }}
+          path: ${{ runner.temp }}/codeql/*.summary.json
+          retention-days: 14
+  image-security:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -112,37 +202,130 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
         with: { platforms: arm64 }
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Select fixed image context and lowercase registry path
-        id: image
+      - run: python infrastructure/security/scan.py install --dest "$RUNNER_TEMP/trivy"
+      - name: Build, scan and inventory exact release images
         env:
           COMPONENT: ${{ matrix.component }}
         run: |
           case "$COMPONENT" in
             backend|frontend) context="$COMPONENT" ;;
-            fraud) context="ai-service" ;;
+            fraud) context=ai-service ;;
             *) exit 1 ;;
           esac
-          echo "context=$context" >> "$GITHUB_OUTPUT"
-          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/raw"
+          status=0
+          for arch in amd64 arm64; do
+            docker buildx build --no-cache-filter runtime --platform "linux/$arch" --tag "securepay-scan/$COMPONENT:$GITHUB_SHA-$arch" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --output "type=docker,dest=$RUNNER_TEMP/raw/$arch.tar" "$context"
+            if ! python infrastructure/security/scan.py image --trivy "$RUNNER_TEMP/trivy" --cache "$RUNNER_TEMP/trivy-cache" --archive "$RUNNER_TEMP/raw/$arch.tar" --component "$COMPONENT" --arch "$arch" --output "$RUNNER_TEMP/release"; then status=1; fi
+            rm "$RUNNER_TEMP/raw/$arch.tar"
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: image-security-${{ matrix.component }}
+          path: |
+            ${{ runner.temp }}/release/*.summary.json
+            ${{ runner.temp }}/release/*.sbom.json
+            ${{ runner.temp }}/release/*.binding.json
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.fork == false
+        with:
+          name: scanned-images-${{ matrix.component }}
+          path: |
+            ${{ runner.temp }}/release/*.tar.gz
+            ${{ runner.temp }}/release/*.summary.json
+            ${{ runner.temp }}/release/*.sbom.json
+            ${{ runner.temp }}/release/*.binding.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+  monitoring-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [prometheus, grafana]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
+        with: { platforms: arm64 }
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - run: python -m pip install -r infrastructure/requirements-ci.txt
+      - run: python infrastructure/security/scan.py install --dest "$RUNNER_TEMP/trivy"
+      - name: Scan pinned monitoring images without exceptions
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          image=$(python -c 'import os,yaml; print(yaml.safe_load(open("compose.monitoring.yaml"))["services"][os.environ["COMPONENT"]]["image"])')
+          status=0
+          for arch in amd64 arm64; do
+            if [ "$COMPONENT" = grafana ]; then
+              docker buildx build --no-cache --platform "linux/$arch" --output "type=docker,dest=$RUNNER_TEMP/image.tar" infrastructure/monitoring/grafana
+              "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --input "$RUNNER_TEMP/image.tar" --ignorefile '' --scanners vuln,secret --image-config-scanners misconfig,secret --format json --output "$RUNNER_TEMP/$arch.raw.json"
+            else
+              "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --image-src remote --platform "linux/$arch" --ignorefile '' --scanners vuln,secret --image-config-scanners misconfig,secret --format json --output "$RUNNER_TEMP/$arch.raw.json" "$image"
+            fi
+            if [ "$COMPONENT" = grafana ]; then
+              "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --input "$RUNNER_TEMP/image.tar" --format cyclonedx --output "$RUNNER_TEMP/$arch.sbom.json"
+            else
+              "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --image-src remote --platform "linux/$arch" --format cyclonedx --output "$RUNNER_TEMP/$arch.sbom.json" "$image"
+            fi
+            if ! python infrastructure/security/scan.py gate --kind trivy --scope "image/$COMPONENT/$arch" --report "$RUNNER_TEMP/$arch.raw.json" --output "$RUNNER_TEMP/$arch.summary.json"; then status=1; fi
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: monitoring-security-${{ matrix.component }}
+          path: |
+            ${{ runner.temp }}/*.summary.json
+            ${{ runner.temp }}/*.sbom.json
+          retention-days: 14
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.fork == false
+    needs:
+      [
+        backend,
+        frontend,
+        fraud,
+        offline-ml,
+        containers,
+        source-security,
+        codeql,
+        image-security,
+        monitoring-security,
+      ]
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: scanned-images-*
+          path: ${{ runner.temp }}/scanned
+      - run: python infrastructure/security/scan.py verify --directory "$RUNNER_TEMP/scanned"
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: ${{ steps.image.outputs.context }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ${{ steps.image.outputs.name }}:sha-${{ github.sha }}
-            ${{ steps.image.outputs.name }}:build-${{ github.run_number }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=trusted-main-${{ matrix.component }}
-          cache-to: type=gha,scope=trusted-main-${{ matrix.component }},mode=max
-          provenance: mode=min
+      - name: Publish scanned bytes without rebuilding
+        run: python infrastructure/security/scan.py publish --directory "$RUNNER_TEMP/scanned"
