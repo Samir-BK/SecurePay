@@ -57,6 +57,9 @@ class EventDrivenPaymentHttpIntegrationTest {
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
         byte[] key=new byte[32];new SecureRandom().nextBytes(key);String secret=Base64.getEncoder().encodeToString(key);
         registry.add("securepay.jwt.secret",() -> secret);registry.add("spring.kafka.bootstrap-servers",kafka::getBootstrapServers);
+        // This suite drives many real HTTP logins and payments from one loopback peer; limits have their own tests.
+        registry.add("securepay.api.auth-per-minute",() -> 10000);registry.add("securepay.api.requests-per-minute",() -> 100000);
+        registry.add("securepay.api.sensitive-per-minute",() -> 10000);
     }
     private static final JsonMapper JSON=JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
     @Value("${local.server.port}") int port;

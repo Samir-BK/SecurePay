@@ -35,6 +35,12 @@ export function stage(payment: string) {
     `SELECT stage FROM transfer_workflows WHERE payment_id='${id.parse(payment)}'`,
   )
 }
+export async function csrfHeaders(request: APIRequestContext) {
+  const response = await request.get('/api/auth/csrf')
+  const { token } = z.object({ token: z.string() }).parse(await response.json())
+  // Fixture logins are independent devices; never revoke another fixture's session.
+  return { 'X-CSRF-TOKEN': token, Cookie: `securepay_csrf=${token}` }
+}
 export async function actor(request: APIRequestContext) {
   const credentials = {
     firstName: 'Async',
@@ -46,6 +52,7 @@ export async function actor(request: APIRequestContext) {
   expect(registration.status()).toBe(201)
   const user = z.object({ id, role: z.literal('CUSTOMER') }).parse(await registration.json())
   const response = await request.post('/api/auth/login', {
+    headers: await csrfHeaders(request),
     data: { email: credentials.email, password: credentials.password },
   })
   const { accessToken } = z.object({ accessToken: z.string() }).parse(await response.json())
@@ -61,6 +68,7 @@ export async function actor(request: APIRequestContext) {
 }
 export async function fund(request: APIRequestContext, account: string, amount: string) {
   const login = await request.post('/api/auth/login', {
+    headers: await csrfHeaders(request),
     data: { email: fixture.adminEmail, password: fixture.adminPassword },
   })
   const { accessToken } = z.object({ accessToken: z.string() }).parse(await login.json())

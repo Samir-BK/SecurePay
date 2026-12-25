@@ -138,8 +138,11 @@ class OutboxPublisherIntegrationTest {
     }
 
     private OutboxPublisher publisher(OutboxRelayRepository repo, OutboxEventSender sender, int batch) {
+        return publisher(repo,sender,batch,Duration.ofMillis(100));
+    }
+    private OutboxPublisher publisher(OutboxRelayRepository repo, OutboxEventSender sender, int batch, Duration cooldown) {
         return new OutboxPublisher(repo,sender,new TerminalEventValidator(),new OutboxPublisherProperties(batch,LEASE,
-                Duration.ofSeconds(5),Duration.ofSeconds(3),Duration.ofMillis(10),Duration.ofMillis(100),Duration.ofMillis(100)),
+                Duration.ofSeconds(5),Duration.ofSeconds(3),Duration.ofMillis(10),Duration.ofMillis(100),cooldown),
                 heartbeats,Clock.systemUTC());
     }
     private OutboxEventSender sender(String bootstrap) {
@@ -195,7 +198,8 @@ class OutboxPublisherIntegrationTest {
     @Test
     void persistsBrokerFailureAndRecoversWithOriginalBytes() throws Exception {
         upgrade(); UUID event=seed(true,false); byte[] original=bytes(event);
-        var failed=publisher(repository,sender("127.0.0.1:1"),10);
+        // Long cooldown: the open-circuit assertion below must not depend on how fast the host is.
+        var failed=publisher(repository,sender("127.0.0.1:1"),10,Duration.ofSeconds(30));
         assertThat(failed.publishBatch()).isEqualTo(1);
         assertThat(state(event)).isEqualTo("READY");
         assertThat(attempts(event)).isEqualTo(1);

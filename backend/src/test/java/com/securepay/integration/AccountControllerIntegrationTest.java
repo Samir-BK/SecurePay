@@ -3,6 +3,7 @@ package com.securepay.integration;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,7 +48,7 @@ class AccountControllerIntegrationTest extends AbstractIntegrationTest {
     }
 
     private String login(String email) throws Exception {
-        String response = mvc.perform(post("/api/auth/login")
+        String response = mvc.perform(post("/api/auth/login").with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { fixture } from './environment.ts'
-import { actor, fund, stage, id, docker, ownContainer } from './helpers.ts'
+import { actor, fund, stage, id, docker, ownContainer, csrfHeaders } from './helpers.ts'
 
 async function login(
   page: Page,
@@ -68,6 +68,7 @@ async function highRisk(request: APIRequestContext) {
 }
 async function adminToken(request: APIRequestContext) {
   const result = await request.post('/api/auth/login', {
+    headers: await csrfHeaders(request),
     data: { email: fixture.adminEmail, password: fixture.adminPassword },
   })
   expect(result.status()).toBe(200)

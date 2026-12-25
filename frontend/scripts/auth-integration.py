@@ -58,7 +58,9 @@ with tempfile.TemporaryDirectory(prefix="securepay-auth-") as directory:
         env.update(AUTH_COOKIE_SECURE="false", AUTH_ALLOWED_ORIGINS=f"http://127.0.0.1:{vite_port}", DB_HOST="127.0.0.1", DB_NAME="securepay_auth_smoke", DB_USERNAME="smoke",
                    DB_PASSWORD=secrets.token_urlsafe(24), JWT_SECRET=base64.b64encode(secrets.token_bytes(32)).decode(),
                    JWT_EXPIRATION_SECONDS="900" if "--review" in sys.argv else "60", SPRING_PROFILES_ACTIVE="", SPRING_CONFIG_LOCATION="classpath:/application.properties",
-                   SECUREPAY_KAFKA_ENABLED="false",TRANSFER_ASYNC_ENABLED="false",FRAUD_CONSUMER_ENABLED="false",OUTBOX_PUBLISHER_ENABLED="false")
+                   SECUREPAY_KAFKA_ENABLED="false",TRANSFER_ASYNC_ENABLED="false",FRAUD_CONSUMER_ENABLED="false",OUTBOX_PUBLISHER_ENABLED="false",
+                   # Every fixture and browser shares one loopback peer; limiter behavior has dedicated backend tests.
+                   API_AUTH_PER_MINUTE="10000",API_REQUESTS_PER_MINUTE="100000",API_SENSITIVE_PER_MINUTE="10000")
         run(["docker", "run", "--detach", "--rm", "--name", name, "-p", "127.0.0.1::5432",
              "-e", "POSTGRES_USER=smoke", "-e", "POSTGRES_DB=securepay_auth_smoke", "-e", "POSTGRES_PASSWORD", "postgres:17"],
             env={**env, "POSTGRES_PASSWORD": env["DB_PASSWORD"]})

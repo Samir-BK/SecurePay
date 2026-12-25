@@ -110,6 +110,8 @@ def main():
             SECUREPAY_KAFKA_ENABLED="true",KAFKA_BOOTSTRAP_SERVERS=f"127.0.0.1:{broker_port}",
             OUTBOX_PUBLISHER_ENABLED="true",OUTBOX_PUBLISHER_POLL_INTERVAL="200ms",
             FRAUD_CONSUMER_ENABLED="true",TRANSFER_ASYNC_ENABLED="true",
+            # Every fixture and browser shares one loopback peer; limiter behavior has dedicated backend tests.
+            API_AUTH_PER_MINUTE="10000",API_REQUESTS_PER_MINUTE="100000",API_SENSITIVE_PER_MINUTE="10000",
             TRANSFER_FRAUD_POLICY_VERSION="verified-rf-disposable-test",SPRING_CONFIG_LOCATION="classpath:/application.properties")
         api_port = port()
         api_url = f"http://127.0.0.1:{api_port}"

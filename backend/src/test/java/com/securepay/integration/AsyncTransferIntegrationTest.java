@@ -177,8 +177,10 @@ class AsyncTransferIntegrationTest {
             mock.addHeader("Authorization","Bearer "+token(recipient));
             return mock;
         })).andExpect(status().isNotFound());
+        // The session must exist before suspension; suspended users cannot open one.
+        var beforeSuspension = request("same","1.00");
         jdbc.update("UPDATE users SET status='SUSPENDED' WHERE id=?",sender.getId());
-        mvc.perform(request("same","1.00")).andExpect(status().isUnauthorized());
+        mvc.perform(beforeSuspension).andExpect(status().isUnauthorized());
         assertThat(workflows.count()).isEqualTo(1);
         balances("100.00","0.00");
     }
