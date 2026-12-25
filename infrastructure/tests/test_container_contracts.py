@@ -39,6 +39,7 @@ class ContainerContracts(unittest.TestCase):
         expected={('maven','/backend'),('npm','/frontend'),('github-actions','/')}
         expected.update(('pip',directory) for directory in ('/ai-service','/ml','/infrastructure'))
         expected.add(('docker','/infrastructure/monitoring/grafana'))
+        expected.add(('docker','/infrastructure/monitoring/prometheus'))
         expected.update(('docker',directory) for directory in ('/backend','/frontend','/ai-service'))
         self.assertEqual(actual,expected)
         self.assertTrue(all(row['schedule']['interval']=='weekly' for row in data['updates']))

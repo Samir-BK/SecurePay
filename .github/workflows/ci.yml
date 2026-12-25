@@ -263,24 +263,15 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
       - run: python -m pip install -r infrastructure/requirements-ci.txt
       - run: python infrastructure/security/scan.py install --dest "$RUNNER_TEMP/trivy"
-      - name: Scan pinned monitoring images without exceptions
+      - name: Build and scan monitoring images without exceptions
         env:
           COMPONENT: ${{ matrix.component }}
         run: |
-          image=$(python -c 'import os,yaml; print(yaml.safe_load(open("compose.monitoring.yaml"))["services"][os.environ["COMPONENT"]]["image"])')
           status=0
           for arch in amd64 arm64; do
-            if [ "$COMPONENT" = grafana ]; then
-              docker buildx build --no-cache --platform "linux/$arch" --output "type=docker,dest=$RUNNER_TEMP/image.tar" infrastructure/monitoring/grafana
-              "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --input "$RUNNER_TEMP/image.tar" --ignorefile '' --scanners vuln,secret --image-config-scanners misconfig,secret --format json --output "$RUNNER_TEMP/$arch.raw.json"
-            else
-              "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --image-src remote --platform "linux/$arch" --ignorefile '' --scanners vuln,secret --image-config-scanners misconfig,secret --format json --output "$RUNNER_TEMP/$arch.raw.json" "$image"
-            fi
-            if [ "$COMPONENT" = grafana ]; then
-              "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --input "$RUNNER_TEMP/image.tar" --format cyclonedx --output "$RUNNER_TEMP/$arch.sbom.json"
-            else
-              "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --image-src remote --platform "linux/$arch" --format cyclonedx --output "$RUNNER_TEMP/$arch.sbom.json" "$image"
-            fi
+            docker buildx build --no-cache --platform "linux/$arch" --output "type=docker,dest=$RUNNER_TEMP/image.tar" "infrastructure/monitoring/$COMPONENT"
+            "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --input "$RUNNER_TEMP/image.tar" --ignorefile '' --scanners vuln,secret --image-config-scanners misconfig,secret --format json --output "$RUNNER_TEMP/$arch.raw.json"
+            "$RUNNER_TEMP/trivy" --quiet --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 20m image --input "$RUNNER_TEMP/image.tar" --format cyclonedx --output "$RUNNER_TEMP/$arch.sbom.json"
             if ! python infrastructure/security/scan.py gate --kind trivy --scope "image/$COMPONENT/$arch" --report "$RUNNER_TEMP/$arch.raw.json" --output "$RUNNER_TEMP/$arch.summary.json"; then status=1; fi
           done
           exit "$status"

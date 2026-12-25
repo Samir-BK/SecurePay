@@ -76,6 +76,7 @@ def main():
         APP_POSTGRES_PORT=str(free_port()),BACKEND_IMAGE=backend,FRONTEND_IMAGE=frontend,FRAUD_IMAGE=fraud)
     if args.monitoring:
         env["GRAFANA_PORT"]=str(free_port());env["GRAFANA_IMAGE"]=project+"-grafana:monitoring-test"
+        env["PROMETHEUS_IMAGE"]=project+"-prometheus:monitoring-test"
     fraud_name=project+"-risk"; negative_name=project+"-invalid"
     with tempfile.TemporaryDirectory(prefix="securepay-container-") as temporary:
         folder=Path(temporary)
@@ -102,7 +103,7 @@ def main():
             print("Starting isolated PostgreSQL, migrator, backend and frontend",flush=True)
             compose("up","-d","--wait","--wait-timeout","240","frontend")
             if args.monitoring:
-                compose("build","grafana")
+                compose("build","prometheus","grafana")
                 compose("up","-d","--wait","--wait-timeout","180","prometheus","grafana")
             for service in ("backend","frontend"):
                 container=compose("ps","-q",service).stdout.strip()
@@ -208,6 +209,8 @@ else:raise AssertionError('Affected locale unexpectedly present')
                 until(lambda:len(query('up{job=~"securepay-backend|securepay-fraud"}'))==2 and all(row['value'][1]=='1' for row in query('up{job=~"securepay-backend|securepay-fraud"}')),timeout=90)
                 until(lambda:query('sum(securepay_payments_records{state="completed"})')[0]['value'][1]=='2',timeout=45)
                 assert query('securepay_fraud_ready')[0]['value'][1]=='1'
+                # The proxy queries above bypass the datasource plugin; dashboards do not. Prove its backend runs.
+                assert admin_get('/api/datasources/uid/securepay-prometheus/health')['status']=='OK'
                 dashboards=admin_get('/api/search?type=dash-db')
                 assert {d['uid'] for d in dashboards}=={'securepay-system','securepay-payments','securepay-fraud'}
                 for dashboard in dashboards:

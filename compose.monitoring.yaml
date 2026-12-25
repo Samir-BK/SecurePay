@@ -15,7 +15,8 @@ services:
     networks: [monitoring]
   prometheus:
     profiles: [monitoring]
-    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    image: ${PROMETHEUS_IMAGE:-securepay-prometheus:local}
+    build: ./infrastructure/monitoring/prometheus
     user: "65534:65534"
     command:
       [
@@ -56,6 +57,8 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_PLUGINS_PREINSTALL: ""
+      # Rebuilt from pinned source with patched Go; see the Grafana Dockerfile.
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: prometheus
       GF_LOG_MODE: console
       GF_LOG_CONSOLE_FORMAT: json
       GF_SERVER_HTTP_PORT: "3000"
