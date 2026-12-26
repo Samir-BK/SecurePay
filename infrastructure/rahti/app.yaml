@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: securepay
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: securepay }
+  template:
+    metadata:
+      labels: { app: securepay }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: backend
+          image: ghcr.io/samir-bk/securepay-backend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
+          env:
+            - { name: SPRING_PROFILES_ACTIVE, value: deployment }
+            # Nginx in the same pod uses 8080.
+            - { name: SERVER_PORT, value: "8081" }
+            # HTTPS ends at the Route. The backend only listens inside this pod (127.0.0.1).
+            - { name: SERVER_SSL_ENABLED, value: "false" }
+            - { name: DB_HOST, value: postgres.securepay.svc }
+            - { name: DB_PORT, value: "5432" }
+            - { name: DB_NAME, value: securepay }
+            - { name: DB_SSLMODE, value: verify-full }
+            - { name: DB_SSL_ROOT_CERT, value: /ca/service-ca.crt }
+            - { name: DB_USERNAME, value: securepay_app }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: db-runtime, key: password } } }
+            - { name: JWT_SECRET, valueFrom: { secretKeyRef: { name: jwt, key: secret } } }
+            - { name: AUTH_ALLOWED_ORIGINS, value: "https://securepay.samirbk.dev" }
+            # All visitors arrive through Nginx, so they share these limits.
+            - { name: API_AUTH_PER_MINUTE, value: "120" }
+            - { name: API_REQUESTS_PER_MINUTE, value: "3000" }
+          startupProbe:
+            exec: { command: [curl, --fail, --silent, "http://127.0.0.1:8081/actuator/health"] }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec: { command: [curl, --fail, --silent, "http://127.0.0.1:8081/actuator/health"] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: ca, mountPath: /ca, readOnly: true }
+            - { name: backend-tmp, mountPath: /tmp }
+        - name: web
+          image: ghcr.io/samir-bk/securepay-frontend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: nginx-conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true }
+            - { name: web-tmp, mountPath: /tmp }
+      volumes:
+        - name: ca
+          configMap: { name: service-ca }
+        - name: nginx-conf
+          configMap: { name: nginx-conf }
+        - name: backend-tmp
+          emptyDir: {}
+        - name: web-tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: securepay
+spec:
+  selector: { app: securepay }
+  ports:
+    - { name: http, port: 8080, targetPort: 8080 }

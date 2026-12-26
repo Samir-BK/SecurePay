@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-setup
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: psql
+          image: docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+          command: [psql, --file, /sql/provision-database.sql]
+          env:
+            - { name: PGHOST, value: postgres.securepay.svc }
+            - { name: PGUSER, value: postgres }
+            - { name: PGDATABASE, value: postgres }
+            - { name: PGSSLMODE, value: verify-full }
+            - { name: PGSSLROOTCERT, value: /ca/service-ca.crt }
+            - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: db-admin, key: password } } }
+            - { name: DB_NAME, value: securepay }
+            - { name: DB_USERNAME, value: securepay_app }
+            - { name: DB_MIGRATION_USERNAME, value: securepay_migrator }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: db-runtime, key: password } } }
+            - { name: DB_MIGRATION_PASSWORD, valueFrom: { secretKeyRef: { name: db-migration, key: password } } }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: sql, mountPath: /sql, readOnly: true }
+            - { name: ca, mountPath: /ca, readOnly: true }
+      volumes:
+        - name: sql
+          configMap: { name: db-setup-sql }
+        - name: ca
+          configMap: { name: service-ca }
+        - name: tmp
+          emptyDir: {}

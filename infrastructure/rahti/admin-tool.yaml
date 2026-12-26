@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: admin-tool
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 900
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: tool
+      image: ghcr.io/samir-bk/securepay-backend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
+      command: [sleep, "900"]
+      env:
+        - { name: DB_HOST, value: postgres.securepay.svc }
+        - { name: DB_PORT, value: "5432" }
+        - { name: DB_NAME, value: securepay }
+        - { name: DB_SSLMODE, value: verify-full }
+        - { name: DB_SSL_ROOT_CERT, value: /ca/service-ca.crt }
+        - { name: DB_USERNAME, value: securepay_app }
+        - { name: DB_MIGRATION_USERNAME, value: securepay_migrator }
+        - { name: DB_MIGRATION_PASSWORD, valueFrom: { secretKeyRef: { name: db-migration, key: password } } }
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { cpu: 500m, memory: 512Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      volumeMounts:
+        - { name: tmp, mountPath: /tmp }
+        - { name: ca, mountPath: /ca, readOnly: true }
+  volumes:
+    - name: ca
+      configMap: { name: service-ca }
+    - name: tmp
+      emptyDir: {}

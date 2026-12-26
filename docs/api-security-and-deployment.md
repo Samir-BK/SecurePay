@@ -146,7 +146,9 @@ Migration flags/credentials are rejected by the early environment hook before da
 The actual JDBC URL must contain one verify-full mode and the live connection must report TLS;
 per-client effective Kafka maps are checked as well as environment settings, including hostname verification.
 The default bind is loopback for a local TLS terminator; direct non-loopback serving requires
-`server.ssl.enabled=true` with operator-supplied certificate/key store. TLS terminators must
+`server.ssl.enabled=true` with operator-supplied certificate/key store. Behind a local
+terminator, set `SERVER_SSL_ENABLED=false`: the profile declares `server.ssl.*` properties, so
+Spring Boot otherwise enables TLS and fails to start without a key store. TLS terminators must
 restrict backend reachability and set browser HSTS themselves. No untrusted forwarded headers
 are enabled. Deployment profile validation is tied to the active profile and cannot be disabled
 by setting the informational hardened property false. Actual certificate chains/ingress are

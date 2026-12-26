@@ -1,13 +1,22 @@
 # SecurePay — Development Plan
 
-## Current milestone — Phase 9.7: Final regression and Phase 9 finalization
+## Current milestone — Phase 10: Deployment
+
+**Basic app deployed to CSC Rahti on 26 December 2026** at <https://securepay.samirbk.dev>:
+web, API and PostgreSQL over TLS with a Let's Encrypt certificate, using the
+`infrastructure/rahti/` files. Synchronous payments only. Verified: HTTPS returns 200 with a
+valid certificate, HTTP redirects, and the maintainer confirmed the app works in the browser.
+See [deployment notes](docs/rahti-deployment.md). Remaining: decide on deploying the fraud
+flow (Kafka, scorer, risk database), backups, and portfolio material.
+
+## Completed milestone — Phase 9.7: Final regression and Phase 9 finalization
 
 **Phase 9 is complete (26 December 2026): 9.1–9.7 are validated locally, CI and CodeQL pass on
 `main`, and images are published to GHCR.** 1,605 tests pass (Java 736, React 391, fraud 334, ML 26, HTTP 6,
 browser 112), plus 34 infrastructure checks, with zero reconciliation mismatches. Monitoring
 images are rebuilt from pinned source and pass the gate; one unsigned Grafana plugin is an
 approved trade-off. Fraud exceptions expire 22 January 2027. See
-[Phase 9 completion](docs/phase-9-completion.md). Next: Phase 10 deployment, which needs a separate request.
+[Phase 9 completion](docs/phase-9-completion.md).
 
 See [security architecture](docs/security-architecture.md), [session implementation](docs/authentication-sessions.md)
 and [9.3 operations](docs/api-security-and-deployment.md).
@@ -681,14 +690,14 @@ and unstaged.
 | 7     | ML fraud detection                     | Complete within documented model/inference/transport scope; no live cutover |
 | 8     | Fraud review and audit management      | Complete: milestones 8.1–8.8; see completion report                         |
 | 9     | Security hardening and DevOps          | **Complete: 9.1–9.7; CI and GHCR verified**                               |
-| 10    | Deployment and project finalization    | Planned; feasibility and approvals remain required                          |
+| 10    | Deployment and project finalization    | In progress: core app deployed; fraud flow and portfolio work remain       |
 
 Eight of ten phases are complete (phase count, not effort estimate). Completion does not
 authorize live activation, policy seeding, fake approvals or production deployment.
 
 ## Verified architecture and dependencies
 
-- Implemented code lives in backend/, frontend/ and ml/; ai-service/ provides internal Python inference with FastAPI health/readiness, independently pinned artifact verification and fail-closed prediction. Offline training uses MLflow; runtime inference does not. infrastructure/ now holds container verification/examples, and .github/workflows/ implements gated component CI/image publication. Root tests/ remains unused scaffolding; no live deployment is implemented. Root docs/ contains event-driven architecture and operating guides. The backend event/ layer contains delivery snapshots, strict request/terminal/result validation and Kafka adapters; it connects to the opt-in Python scorer in disposable verified environments; live activation remains disabled.
+- Implemented code lives in backend/, frontend/ and ml/; ai-service/ provides internal Python inference with FastAPI health/readiness, independently pinned artifact verification and fail-closed prediction. Offline training uses MLflow; runtime inference does not. infrastructure/ now holds container verification/examples, and .github/workflows/ implements gated component CI/image publication. Root tests/ remains unused scaffolding; the public demo deploys only the core app (see docs/rahti-deployment.md). Root docs/ contains event-driven architecture and operating guides. The backend event/ layer contains delivery snapshots, strict request/terminal/result validation and Kafka adapters; it connects to the opt-in Python scorer in disposable verified environments; live activation remains disabled.
 - Backend: Java 21 target, Spring Boot 4.2.0, Maven wrapper distribution 3.10.3, Spring Security/JWT, Spring Data JPA, Flyway and PostgreSQL 17. Compose supplies PostgreSQL and a pinned Kafka 4.4.0 KRaft broker. Spring Boot manages Spring Kafka 4.2.0/Kafka clients 4.4.0; Testcontainers is 2.0.5. See [Kafka setup](docs/kafka-local-setup.md). Existing packages are controller, service, repository, entity, dto/request, dto/response, mapper, security, config, exception and enums, plus the event transport layer. Continue package-by-layer and manual DTO mappers.
 - Resolved frontend baseline: React 19.3.1, TypeScript 6.0.3, Vite 8.4.4, MUI/Icons 9.6.0, React Router 7.18.7, Axios 1.22.0, TanStack Query 5.108.7, React Hook Form 7.93.0, Zod 4.6.7 and lossless-json 4.3.4. Preferred Node is 24.21.0. Test tools include Vitest 5.1.2, React Testing Library 16.3.3, Playwright 1.66.0 and axe 4.14.1. Manifests/lockfile remain authoritative when versions change.
 - Flyway V1 creates users, V2 creates bank_accounts, and V3 creates payments, ledger_accounts, ledger_journals, ledger_entries and outbox_events, with zero-balance ledger backfill. V4 adds stream sequencing, frozen terminal envelopes/bytes/hashes, fenced relay state and a sanitized diagnostic outbox. V5 adds fraud policies, workflows, assessments, typed request links and a guarded one-way DB cutover control. It does not activate async mode or seed any default approval. V6 adds a transactional inbox, immutable first-result bindings, durable retry tasks and Kafka-origin sanitized diagnostics. V7 adds immutable redrive audit and fenced replay metadata without changing event content or first-ack history. V8 adds immutable balance snapshots and v2 threshold/domain gates. V9 adds canonical fraud reviews/audits with safe pending-only backfill. V10 adds audit-linked durable execution intents and human authority gates without rewriting ML evidence. Applied V1–V10 are immutable; future changes use forward migrations.
