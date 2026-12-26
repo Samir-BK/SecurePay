@@ -71,8 +71,24 @@ flowchart LR
 
 **<https://securepay.samirbk.dev>** runs the web app, API and database on CSC Rahti.
 
-- You can register, sign in and create accounts. Use made-up details only.
-- New accounts start at €0, and only the administrator can add simulated money.
+### Try a transfer in a minute
+
+1. Sign in with the shared demo customer:
+   **`demo@example.com`** / **`Try-SecurePay-Demo-2026`**
+2. Open **Transfers** and choose the account with the higher balance as the source.
+3. Paste the other account's ID as the recipient, enter an amount and confirm:
+
+   | Account | ID |
+   | --- | --- |
+   | A | `d1a61da2-4752-4e2d-97d0-06d1d0557e7a` |
+   | B | `49db0bad-1791-431f-8e46-93b7c9b91573` |
+
+4. Check **Payments** and the account balances.
+
+This login is public, so other visitors share its balance and history. The money is simulated.
+
+- You can also register your own user. New accounts start at €0, because only the
+  administrator can add simulated money. Use made-up details only.
 - The fraud flow is **not** deployed there, so transfers are processed immediately. It runs
   locally, as shown in the screenshots.
 
