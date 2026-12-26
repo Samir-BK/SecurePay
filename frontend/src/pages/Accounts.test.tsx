@@ -205,6 +205,13 @@ describe('customer accounts lifecycle', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(accountsApi.create).toHaveBeenCalledTimes(1)
   })
+  it('copies the account ID, not the account number', async () => {
+    const browser = userEvent.setup()
+    setup(`/accounts/${account.id}`)
+    await browser.click(await screen.findByRole('button', { name: 'Copy account ID' }))
+    expect(await screen.findByText('Account ID copied')).toBeVisible()
+    expect(await navigator.clipboard.readText()).toBe(account.id)
+  })
   it('supports mobile account details', async () => {
     setViewport(375)
     setup(`/accounts/${account.id}`)
