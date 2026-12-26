@@ -1,0 +1,30 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ghcr.io/samir-bk/securepay-backend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
+          args: [migrate]
+          env:
+            - { name: DB_HOST, value: postgres.securepay.svc }
+            - { name: DB_PORT, value: "5432" }
+            - { name: DB_NAME, value: securepay }
+            - { name: DB_SSLMODE, value: verify-full }
+            - { name: DB_SSL_ROOT_CERT, value: /ca/service-ca.crt }
+            - { name: DB_USERNAME, value: securepay_app }
+            - { name: DB_MIGRATION_USERNAME, value: securepay_migrator }
+            - { name: DB_MIGRATION_PASSWORD, valueFrom: { secretKeyRef: { name: db-migration, key: password } } }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts:
+            - { name: ca, mountPath: /ca, readOnly: true }
+      volumes:
+        - name: ca
+          configMap: { name: service-ca }

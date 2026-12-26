@@ -1,5 +1,9 @@
 # SecurePay
 
+**Live demo: <https://securepay.samirbk.dev>** (simulated money only; use made-up details).
+It runs the core payment app on CSC Rahti without the fraud flow: see
+[deployment notes](docs/rahti-deployment.md).
+
 SecurePay is an educational, simulated financial platform. **Phases 1–8 are complete
 within their documented scope**, including ML fraud assessment and administrator fraud
 review/audit management. **Phase 9 — Security Hardening and DevOps is complete (9.1–9.7)** ([report](docs/phase-9-completion.md)). It does not
@@ -109,7 +113,8 @@ Use the disposable browser suite for reproducible administrator journeys.
 
 Production requires serving frontend/dist with SPA fallback and routing /api to Spring,
 or configuring a supported absolute API base with backend CORS separately. Vite dev/preview
-servers are not production infrastructure. Deployment/TLS configuration is not supplied.
+servers are not production infrastructure. The configuration used for the public demo is in
+[`infrastructure/rahti/`](infrastructure/rahti/) with [deployment notes](docs/rahti-deployment.md).
 
 See the [frontend guide](frontend/README.md) for routes, environment variables, security,
 exact money, caches, recovery policies and reproducible test commands.
@@ -459,8 +464,11 @@ development data or treat test policies as live approval.
 **Phase 9 is complete:** 9.1–9.7 cover the threat model, sessions, API/role/secret
 controls, hardened images, gated CI/image publication, monitoring and a full regression of
 1,605 tests plus 34 infrastructure checks on 25 December 2026. CI and CodeQL pass on `main` and images are published to GHCR.
-No live deployment or cutover is authorized. See
+No asynchronous cutover is authorized. See
 [Phase 9 completion](docs/phase-9-completion.md).
+
+**Phase 10 is in progress:** the core app was deployed to CSC Rahti on 26 December 2026
+([deployment notes](docs/rahti-deployment.md)). The fraud flow is not deployed.
 
 ## Phase 9.2 authentication and session management
 
@@ -493,7 +501,7 @@ Compose behavior and development data remain unchanged. See [container setup and
 
 GitHub Actions validates Java, React, Python, offline ML and containers in parallel. Successful
 trusted main pushes may publish versioned amd64/arm64 images to GHCR; PRs do not receive
-publishing authority. No Rahti deployment is added; async admission stays off. Security scanning now gates publication (see below).
+publishing authority. CI does not deploy to Rahti; async admission stays off. Security scanning now gates publication (see below).
 
 ## Automated security checks (9.5)
 
