@@ -116,6 +116,8 @@ cert-manager renews the certificate automatically.
   peer, which is always Nginx, so **all visitors share these budgets**. One busy visitor can
   exhaust them, and the higher sign-in limit allows more password guesses. Use a strong,
   unique administrator password.
+- Containers run as non-root with read-only root filesystems; `emptyDir` volumes provide the
+  only scratch space. The CI configuration scan blocks manifests without this.
 - Rahti requires at least `50m` CPU per container and a CPU limit at most five times the
   request.
 

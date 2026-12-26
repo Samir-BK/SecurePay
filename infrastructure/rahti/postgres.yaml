@@ -42,6 +42,7 @@ spec:
     spec:
       securityContext:
         fsGroupChangePolicy: OnRootMismatch
+        runAsNonRoot: true
       containers:
         - name: postgres
           image: docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
@@ -67,12 +68,19 @@ spec:
             limits: { cpu: 500m, memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
             - { name: tls, mountPath: /tls, readOnly: true }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: postgres-data }
         - name: tls
           secret: { secretName: postgres-tls, defaultMode: 0640 }
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

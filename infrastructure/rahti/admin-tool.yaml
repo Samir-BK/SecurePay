@@ -5,6 +5,8 @@ metadata:
 spec:
   restartPolicy: Never
   activeDeadlineSeconds: 900
+  securityContext:
+    runAsNonRoot: true
   containers:
     - name: tool
       image: ghcr.io/samir-bk/securepay-backend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
@@ -21,8 +23,15 @@ spec:
       resources:
         requests: { cpu: 100m, memory: 256Mi }
         limits: { cpu: 500m, memory: 512Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
       volumeMounts:
+        - { name: tmp, mountPath: /tmp }
         - { name: ca, mountPath: /ca, readOnly: true }
   volumes:
     - name: ca
       configMap: { name: service-ca }
+    - name: tmp
+      emptyDir: {}

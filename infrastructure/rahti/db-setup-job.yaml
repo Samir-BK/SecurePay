@@ -7,6 +7,8 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
       containers:
         - name: psql
           image: docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
@@ -26,7 +28,12 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
           volumeMounts:
+            - { name: tmp, mountPath: /tmp }
             - { name: sql, mountPath: /sql, readOnly: true }
             - { name: ca, mountPath: /ca, readOnly: true }
       volumes:
@@ -34,3 +41,5 @@ spec:
           configMap: { name: db-setup-sql }
         - name: ca
           configMap: { name: service-ca }
+        - name: tmp
+          emptyDir: {}
