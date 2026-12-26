@@ -5,7 +5,7 @@
 SecurePay is an educational, simulated payment processing platform and full-stack portfolio
 project. It does not process real money or connect to real banks. Prioritize correctness,
 security, maintainability and demonstrable engineering depth. Phases 1–8 are complete within
-their documented scope; Phase 9 — Security Hardening and DevOps: 9.1–9.7 are implemented and validated locally; hosted CI, CodeQL and GHCR publication are unverified (see [Phase 9 completion](docs/phase-9-completion.md)). Publication remains gated by unreviewed/fixable findings and expiring exceptions.
+their documented scope; Phase 9 — Security Hardening and DevOps: 9.1–9.7 are complete; CI, CodeQL and GHCR publication passed on main on 26 December 2026 (see [Phase 9 completion](docs/phase-9-completion.md)). Publication remains gated by unreviewed/fixable findings and expiring exceptions.
 The implemented pipeline includes trusted-model Python inference/Kafka/durable risk storage,
 fraud-gated backend execution and authenticated admin review/audit API/UI with safe customer
 lifecycle projection. Asynchronous admission remains disabled by default. No live cutover,

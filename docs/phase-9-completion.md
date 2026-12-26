@@ -4,9 +4,9 @@ Verification date: **25 December 2026**, branch `feature/security-devops`, base 
 plus the uncommitted 9.7 changes. SecurePay is a simulated educational project; nothing here
 certifies it for production use.
 
-**Status:** milestones 9.1–9.7 are implemented and validated **locally**. Hosted GitHub Actions
-has run but does not yet pass, and GHCR publication is unverified, so Phase 9 is not
-release-complete. See [first hosted results](#first-hosted-results).
+**Status:** Phase 9 is complete. On 26 December 2026 every CI job passed on `main` (`c002cc5`),
+including CodeQL, and the backend, frontend and fraud images were published to GHCR. See
+[hosted results](#hosted-results).
 
 ## Delivered
 
@@ -73,32 +73,28 @@ allows one unsigned Grafana plugin, a trade-off the maintainer approved; see
 [monitoring](monitoring-and-observability.md#monitoring-image-remediation--97-25-december-2026).
 No exception was added and no gate was relaxed.
 
-## Open before release
+## Open items
 
-1. **Hosted CI is not green.** CodeQL cannot run while code scanning is unavailable on the private
-   repository, so it has produced no accepted result and may report findings once it does.
-2. **GHCR publication is unverified.** It only happens on a push to `main`.
-3. **ARM64 backend, frontend and fraud images were not rescanned** in 9.7; CI scans them.
-4. **Fraud exceptions expire 22 January 2027.** After that, scans and publication fail until
-   the 53 findings are fixed or reviewed again.
+- **Fraud exceptions expire 22 January 2027.** After that, scans and publication fail until
+  the 53 findings are fixed or reviewed again.
+- Pinned source commits and module versions in the monitoring builds are updated by hand.
 
-## First hosted results
+## Hosted results
 
-Pull request 6, commit `98acd9e`. Backend, frontend, fraud service, offline ML, all three
-application image scans and the Grafana scan passed. Failures:
+The first runs failed. Each cause was fixed before the passing run on `main`:
 
-| Job | Cause | Response |
+| Failure | Cause | Fix |
 | --- | --- | --- |
 | Containers, Prometheus scan | Runner disk full during source builds | Free unused toolchains first |
 | Source security | Maven Central returned 429 to Trivy | Populate the Maven cache first |
-| CodeQL (three languages) | Code scanning not enabled on a private repository | Maintainer decision |
+| CodeQL upload | Code scanning unavailable on a private repository | Repository made public |
+| CodeQL Java gate | Disabled CSRF protection on the metrics chain | Removed the unnecessary override |
 
-The two workflow fixes are not verified until a hosted run passes. An earlier run on `47586ee`
-had already failed in the backend, monitoring, source security and CodeQL jobs.
+CI scans both AMD64 and ARM64 application images, which covers the ARM64 rescan not done locally.
 
 ## Deployment prerequisites (Phase 10)
 
-- Publish and pin AMD64 image digests; confirm the images run under OpenShift's arbitrary UID
+- Pin the published AMD64 image digests; confirm the images run under OpenShift's arbitrary UID
   (not yet tested).
 - Persistent PostgreSQL; separate migration and runtime roles; migrations run offline.
 - Secrets mounted as files; trusted model and metadata mounted read-only with their digests.
