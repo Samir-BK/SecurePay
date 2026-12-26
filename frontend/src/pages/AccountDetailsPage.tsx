@@ -4,6 +4,7 @@ import Typography from '@mui/material/Typography'
 import { Link, useParams } from 'react-router-dom'
 import { AccountTransactions } from '@/components/AccountTransactions'
 import { AccountError } from '@/components/AccountError'
+import { CopyAccountId } from '@/components/CopyAccountId'
 import { EmptyState } from '@/components/EmptyState'
 import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
@@ -56,6 +57,10 @@ export function AccountDetailsPage() {
             >
               <dt>Account number</dt>
               <dd style={{ fontFamily: 'monospace' }}>{query.data.accountNumber}</dd>
+              <dt>Account ID</dt>
+              <dd>
+                <CopyAccountId key={query.data.id} id={query.data.id} />
+              </dd>
               <dt>Balance</dt>
               <dd>{formatMoney(query.data.balance)}</dd>
               <dt>Currency</dt>
