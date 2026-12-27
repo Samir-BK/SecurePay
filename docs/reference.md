@@ -459,11 +459,12 @@ development data or treat test policies as live approval.
 **Phase 9 is complete:** 9.1–9.7 cover the threat model, sessions, API/role/secret
 controls, hardened images, gated CI/image publication, monitoring and a full regression of
 1,605 tests plus 34 infrastructure checks on 25 December 2026. CI and CodeQL pass on `main` and images are published to GHCR.
-No asynchronous cutover is authorized. See
+Phase 9 authorized no asynchronous cutover. See
 [Phase 9 completion](phase-9-completion.md).
 
 **Phase 10 is in progress:** the core app was deployed to CSC Rahti on 26 December 2026
-([deployment notes](rahti-deployment.md)). The fraud flow is not deployed.
+and the fraud flow on 27 December 2026, after the maintainer approved the one-way cutover of
+the demo database ([deployment notes](rahti-deployment.md)). Portfolio work remains.
 
 ## Phase 9.2 authentication and session management
 

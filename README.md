@@ -27,7 +27,7 @@ them. No real money or banks are involved.
 ## Screenshots
 
 All data is made up. The fraud screens come from a local setup running the real model;
-[see what the live demo includes](#live-demo).
+[try it on the live demo](#live-demo).
 
 | Customer: payment held for review | Admin: model assessment |
 | --- | --- |
@@ -69,28 +69,32 @@ flowchart LR
 
 ## Live demo
 
-**<https://securepay.samirbk.dev>** runs the web app, API and database on CSC Rahti.
+**<https://securepay.samirbk.dev>** runs the whole system on CSC Rahti: web app, API,
+PostgreSQL, Kafka and the fraud model.
 
 ### Try a transfer in a minute
 
 1. Sign in with the shared demo customer:
    **`demo@example.com`** / **`Try-SecurePay-Demo-2026`**
-2. Open **Transfers** and choose the account with the higher balance as the source.
-3. Paste the other account's ID as the recipient, enter an amount and confirm:
+2. Open **Transfers** and choose the account with the highest balance as the source.
+3. Paste one of these IDs (not the source account's) as the recipient, enter a small amount
+   and confirm:
 
    | Account | ID |
    | --- | --- |
    | A | `d1a61da2-4752-4e2d-97d0-06d1d0557e7a` |
    | B | `49db0bad-1791-431f-8e46-93b7c9b91573` |
 
-4. Check **Payments** and the account balances.
+4. Watch it go from processing to completed once the model has scored it, then check
+   **Payments** and the account balances.
 
 This login is public, so other visitors share its balance and history. The money is simulated.
 
 - You can also register your own user. New accounts start at €0, because only the
   administrator can add simulated money. Use made-up details only.
-- The fraud flow is **not** deployed there, so transfers are processed immediately. It runs
-  locally, as shown in the screenshots.
+- A transfer the model considers risky, such as one that empties an account, is held as
+  **under review** and no money moves. Only the private administrator can approve or reject
+  it; the screenshots show that side.
 
 ## Tech stack
 

@@ -13,6 +13,28 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+      initContainers:
+        # Java needs the cluster CA as a truststore file. The password protects no secret.
+        - name: truststore
+          image: ghcr.io/samir-bk/securepay-backend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
+          command:
+            - sh
+            - -c
+            - |
+              # The CA file can hold several certificates; import every one.
+              awk '/BEGIN CERTIFICATE/{n++} n{print > ("/tmp/ca-" n ".pem")}' /ca/service-ca.crt
+              i=0; for f in /tmp/ca-*.pem; do i=$((i+1)); keytool -importcert -noprompt -alias "service-ca-$i" -file "$f" -keystore /trust/kafka.p12 -storetype PKCS12 -storepass changeit || exit 1; done
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: ca, mountPath: /ca, readOnly: true }
+            - { name: trust, mountPath: /trust }
+            - { name: backend-tmp, mountPath: /tmp }
       containers:
         - name: backend
           image: ghcr.io/samir-bk/securepay-backend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
@@ -34,6 +56,18 @@ spec:
             # All visitors arrive through Nginx, so they share these limits.
             - { name: API_AUTH_PER_MINUTE, value: "120" }
             - { name: API_REQUESTS_PER_MINUTE, value: "3000" }
+            # Kafka over TLS with this service's own user. Admission stays off until the cutover.
+            - { name: SECUREPAY_KAFKA_ENABLED, value: "true" }
+            - { name: OUTBOX_PUBLISHER_ENABLED, value: "true" }
+            - { name: FRAUD_CONSUMER_ENABLED, value: "true" }
+            - { name: KAFKA_BOOTSTRAP_SERVERS, value: "kafka.securepay.svc:9093" }
+            - { name: KAFKA_PASSWORD, valueFrom: { secretKeyRef: { name: kafka-backend, key: password } } }
+            - { name: KAFKA_SASL_JAAS_CONFIG, value: 'org.apache.kafka.common.security.scram.ScramLoginModule required username="backend" password="$(KAFKA_PASSWORD)";' }
+            - { name: KAFKA_SSL_TRUSTSTORE_LOCATION, value: /trust/kafka.p12 }
+            - { name: KAFKA_SSL_TRUSTSTORE_PASSWORD, value: changeit }
+            # Fraud-checked (asynchronous) transfers. The database cutover is permanent.
+            - { name: TRANSFER_ASYNC_ENABLED, value: "true" }
+            - { name: TRANSFER_FRAUD_POLICY_VERSION, value: demo-v1 }
           startupProbe:
             exec: { command: [curl, --fail, --silent, "http://127.0.0.1:8081/actuator/health"] }
             periodSeconds: 5
@@ -52,6 +86,7 @@ spec:
           volumeMounts:
             - { name: ca, mountPath: /ca, readOnly: true }
             - { name: backend-tmp, mountPath: /tmp }
+            - { name: trust, mountPath: /trust, readOnly: true }
         - name: web
           image: ghcr.io/samir-bk/securepay-frontend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
           ports:
@@ -76,6 +111,8 @@ spec:
         - name: backend-tmp
           emptyDir: {}
         - name: web-tmp
+          emptyDir: {}
+        - name: trust
           emptyDir: {}
 ---
 apiVersion: v1

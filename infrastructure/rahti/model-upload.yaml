@@ -1,0 +1,35 @@
+# Temporary pod for copying the model onto its disk. Delete it afterwards.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fraud-models
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 1Gi }
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: model-upload
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 900
+  securityContext:
+    runAsNonRoot: true
+  containers:
+    - name: upload
+      image: docker.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+      command: [sleep, "900"]
+      resources:
+        requests: { cpu: 50m, memory: 64Mi }
+        limits: { cpu: 250m, memory: 256Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      volumeMounts:
+        - { name: models, mountPath: /models }
+  volumes:
+    - name: models
+      persistentVolumeClaim: { claimName: fraud-models }

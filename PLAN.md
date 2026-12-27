@@ -2,12 +2,18 @@
 
 ## Current milestone — Phase 10: Deployment
 
-**Basic app deployed to CSC Rahti on 26 December 2026** at <https://securepay.samirbk.dev>:
-web, API and PostgreSQL over TLS with a Let's Encrypt certificate, using the
-`infrastructure/rahti/` files. Synchronous payments only. Verified: HTTPS returns 200 with a
-valid certificate, HTTP redirects, and the maintainer confirmed the app works in the browser.
-See [deployment notes](docs/rahti-deployment.md). Remaining: decide on deploying the fraud
-flow (Kafka, scorer, risk database), backups, and portfolio material.
+**Core app deployed to CSC Rahti on 26 December 2026** at <https://securepay.samirbk.dev>:
+web, API and PostgreSQL over TLS with a Let's Encrypt certificate.
+
+**Fraud flow deployed on 27 December 2026:** Kafka, the fraud service and its database, then
+the maintainer-approved one-way cutover of the demo database to asynchronous transfers with
+policy `demo-v1`. Verified by the maintainer on the live site: a normal transfer completed,
+and a held transfer was approved and completed. Rejection was not tried there. A manual dump
+was taken before the cutover; restore was rehearsed locally only. No automatic backups.
+
+See [deployment notes](docs/rahti-deployment.md). Remaining: decide how visitors can see the
+admin review side, automatic backups, fraud-image exceptions expiring 22 January 2027, and
+portfolio material.
 
 ## Completed milestone — Phase 9.7: Final regression and Phase 9 finalization
 
@@ -690,7 +696,7 @@ and unstaged.
 | 7     | ML fraud detection                     | Complete within documented model/inference/transport scope; no live cutover |
 | 8     | Fraud review and audit management      | Complete: milestones 8.1–8.8; see completion report                         |
 | 9     | Security hardening and DevOps          | **Complete: 9.1–9.7; CI and GHCR verified**                               |
-| 10    | Deployment and project finalization    | In progress: core app deployed; fraud flow and portfolio work remain       |
+| 10    | Deployment and project finalization    | In progress: app and fraud flow deployed; portfolio work remains           |
 
 Eight of ten phases are complete (phase count, not effort estimate). Completion does not
 authorize live activation, policy seeding, fake approvals or production deployment.
