@@ -141,7 +141,7 @@ current owner's cache; it does not populate any other customer's data.
 Viewing payment history/details never calls the original transfer intent's accept/check
 operation. It may refresh financial reads, but it does not clear an uncertain-transfer
 warning or its boolean reload marker. Original keys/payloads and explicit retry semantics
-remain in the [existing frontend recovery workflow](../frontend/README.md).
+remain in the [existing frontend recovery workflow](../frontend/docs/reference.md).
 
 ## Implementation and verification
 
