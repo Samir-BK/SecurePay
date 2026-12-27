@@ -88,6 +88,9 @@ PostgreSQL, Kafka and the fraud model.
 4. Watch it go from processing to completed once the model has scored it, then check
    **Payments** and the account balances.
 
+If you see *An earlier transfer is unresolved* (for example after reloading mid-transfer),
+check **Payments** for the earlier result, then open the site in a new tab.
+
 This login is public, so other visitors share its balance and history. The money is simulated.
 
 - You can also register your own user. New accounts start at €0, because only the
