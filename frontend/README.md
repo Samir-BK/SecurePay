@@ -32,9 +32,9 @@ flowchart TD
 | Route | Who | Page |
 | --- | --- | --- |
 | `/auth/register`, `/auth/login` | Public | Registration and sign-in |
-| `/dashboard`, `/accounts` | Customer | Balances and accounts |
-| `/transfers`, `/payments` | Customer | Send money and track it |
-| `/admin/dashboard`, `/admin/funding` | Admin | Overview and simulated funding |
+| `/dashboard`, `/accounts`, `/accounts/:id` | Customer | Balances and accounts |
+| `/transfers`, `/payments`, `/payments/:id` | Customer | Send money and track it |
+| `/admin/dashboard`, `/admin/funding`, `/admin/payments/:id` | Admin | Overview, simulated funding, payment lookup |
 | `/admin/fraud-reviews`, `/admin/audit-logs` | Admin | Review queue and audit history |
 
 ## Folder layout
@@ -64,7 +64,7 @@ npm run dev                 # http://127.0.0.1:5173, proxies /api to the backend
 | `npm test` | Unit and component tests |
 | `npm run lint`, `npm run typecheck` | Static checks |
 | `npm run build` | Production build |
-| `npm run test:fullstack` | Real backend and browser tests in disposable containers (needs Docker) |
+| `npm run test:fullstack` | Browser tests against a real backend and a disposable database (needs Docker, Java 21 and Python 3) |
 
 Run `npx playwright install chromium firefox webkit` before the first browser test.
 

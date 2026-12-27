@@ -37,10 +37,10 @@ sequenceDiagram
     API->>F: PaymentRequested (Kafka)
     F-->>API: Assessment (Kafka)
     alt Low risk
-        API->>API: Re-check funds, post to ledger
+        API->>API: Re-check eligibility and funds, then post
     else Review required
         A->>API: Approve or reject
-        API->>API: Approve: post. Reject: no money moves
+        API->>API: Approve: re-check, then post. Reject: no money moves
     end
 ```
 
@@ -61,7 +61,8 @@ sequenceDiagram
 | `/api/users/me` | Signed in | Current user |
 | `/api/accounts`, `/api/accounts/{id}/transactions` | Customer | Accounts and history |
 | `/api/payments`, `/api/payments/transfers` | Customer | Payments and transfers |
-| `/api/admin/payments/funding` | Admin | Add simulated money |
+| `/api/admin/status` | Admin | Access check |
+| `/api/admin/payments/funding`, `/api/admin/payments/{id}` | Admin | Add simulated money, inspect a payment |
 | `/api/admin/fraud-reviews`, `/api/admin/audit-logs` | Admin | Reviews and audit |
 
 ## Folder layout
@@ -83,7 +84,7 @@ src/test/                          Unit and Testcontainers integration tests
 You need Java 21 and Docker. From the repository root:
 
 ```sh
-cp .env.example .env        # set DB_PASSWORD and JWT_SECRET (openssl rand -base64 32)
+cp .env.example .env        # first time only; then set DB_PASSWORD and JWT_SECRET (openssl rand -base64 32)
 docker compose up -d postgres
 set -a; . ./.env; set +a; export AUTH_COOKIE_SECURE=false
 cd backend && ./mvnw spring-boot:run     # http://127.0.0.1:8080

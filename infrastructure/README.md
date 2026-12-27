@@ -36,8 +36,8 @@ flowchart LR
     G -->|yes| I[Publish images to GHCR]
 ```
 
-Publishing is blocked by any secret, any critical finding, or a high finding with a fix
-available. Deploying to Rahti is a manual step.
+Publishing is blocked by any secret, any critical finding, or any high finding that has a fix
+or lacks a reviewed, time-limited exception. Deploying to Rahti is a manual step.
 
 ## Folder layout
 
@@ -55,6 +55,7 @@ available. Deploying to Rahti is a manual step.
 From the repository root, with Docker running:
 
 ```sh
+python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r infrastructure/requirements-ci.txt
 python -m unittest discover -s infrastructure/tests -v
 python infrastructure/verify-containers.py --build --synthetic-model --monitoring

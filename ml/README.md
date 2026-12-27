@@ -11,13 +11,10 @@ Python 3.12 · pandas · scikit-learn · MLflow · Jupyter
 
 ```mermaid
 flowchart LR
-    A[PaySim data] --> B[Keep transfers]
-    B --> C[Split by time]
-    C --> D[Train Random Forest]
-    D --> E[Calibrate probabilities]
-    E --> F[Pick threshold on validation]
-    F --> G[Test once]
-    G --> H[Model file, metadata, MLflow]
+    A[PaySim transfers] --> B[Split by time]
+    B --> C[Train and calibrate]
+    C --> D[Choose threshold]
+    D --> E[Test once and export]
 ```
 
 The data is split by time, not shuffled, so the model is tested on later transactions than it
@@ -51,6 +48,7 @@ Download the PaySim dataset yourself and save it as `ml/data/raw/paysim.csv`.
 
 ```sh
 cd ml
+python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 python -m src.train          # writes a new run under artifacts/pipeline-runs/
 python -m pytest -q          # tests; no dataset needed

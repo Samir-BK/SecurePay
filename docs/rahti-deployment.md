@@ -7,7 +7,7 @@ educational simulation: no real money or banks, and visitors should use made-up 
 ## What runs
 
 ```mermaid
-flowchart LR
+flowchart TD
     Browser -->|HTTPS| Router[Rahti router: TLS ends here]
     Router -->|HTTP :8080| Web
     subgraph Pod[securepay pod]

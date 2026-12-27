@@ -117,7 +117,7 @@ This login is public, so other visitors share its balance and history. The money
 You need Java 21, Node 24 and Docker.
 
 ```sh
-cp .env.example .env        # then set DB_PASSWORD and JWT_SECRET (openssl rand -base64 32)
+cp .env.example .env        # first time only; then set DB_PASSWORD and JWT_SECRET (openssl rand -base64 32)
 docker compose up -d postgres
 
 # terminal 1: API on port 8080
@@ -149,7 +149,7 @@ Results of the last full run, recorded in the [Phase 9 report](docs/phase-9-comp
 - A learning project, not a certified or production-ready payment system.
 - The model is trained on synthetic [PaySim](ml/README.md#results) data with known shortcuts, so its
   scores say nothing about real-world fraud.
-- The demo has one instance of each service and no database backups.
+- The demo has one instance of each service and no automatic database backups.
 
 ## Project layout
 

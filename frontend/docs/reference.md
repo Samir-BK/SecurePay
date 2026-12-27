@@ -152,7 +152,8 @@ listed in the [root `.env.example`](../../.env.example).
 Build with `npm run build`; generated `dist/` is ignored. A production host must serve
 static assets with a fallback to `index.html` for SPA routes and forward `/api` to the
 backend, or provide an appropriate absolute API base plus separately configured backend
-CORS. The Vite proxy is development infrastructure; no deployment/TLS solution is shipped.
+CORS. The Vite proxy is development infrastructure only; for the deployed setup see the
+[Rahti deployment notes](../../docs/rahti-deployment.md).
 `npm run preview` previews local production assets on port 4173; it is not a production
 server. The normal dev server binds loopback port 5173 with strict port selection.
 
