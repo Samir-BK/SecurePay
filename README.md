@@ -181,3 +181,9 @@ More detail:
 - [Security architecture](docs/security-architecture.md) and [authentication](docs/authentication-sessions.md)
 - [Deployment on Rahti](docs/rahti-deployment.md)
 - [Development plan](PLAN.md)
+
+## AI-assisted development
+
+This project was built with the help of AI coding assistants, OpenAI Codex and Claude Code,
+for implementation, review, testing and documentation. I set the direction, made the
+decisions and ran the deployment.
