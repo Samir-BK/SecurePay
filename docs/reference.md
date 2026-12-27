@@ -110,7 +110,7 @@ or configuring a supported absolute API base with backend CORS separately. Vite 
 servers are not production infrastructure. The configuration used for the public demo is in
 [`infrastructure/rahti/`](../infrastructure/rahti) with [deployment notes](rahti-deployment.md).
 
-See the [frontend guide](../frontend/README.md) for routes, environment variables, security,
+See the [frontend reference](../frontend/docs/reference.md) for routes, environment variables, security,
 exact money, caches, recovery policies and reproducible test commands.
 
 ### Backend environment reference

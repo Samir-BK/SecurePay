@@ -1,5 +1,7 @@
 # SecurePay
 
+[![CI](https://github.com/Samir-BK/SecurePay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Samir-BK/SecurePay/actions/workflows/ci.yml?query=branch%3Amain)
+
 **A simulated payment platform with machine-learning fraud detection and human review.**
 
 **[Live demo](https://securepay.samirbk.dev)** · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Run it locally](#run-it-locally)
@@ -115,7 +117,7 @@ This login is public, so other visitors share its balance and history. The money
 You need Java 21, Node 24 and Docker.
 
 ```sh
-cp .env.example .env        # then set DB_PASSWORD and JWT_SECRET (openssl rand -base64 32)
+cp .env.example .env        # first time only; then set DB_PASSWORD and JWT_SECRET (openssl rand -base64 32)
 docker compose up -d postgres
 
 # terminal 1: API on port 8080
@@ -145,9 +147,9 @@ Results of the last full run, recorded in the [Phase 9 report](docs/phase-9-comp
 ## Limitations
 
 - A learning project, not a certified or production-ready payment system.
-- The model is trained on synthetic [PaySim](ml/README.md) data with known shortcuts, so its
+- The model is trained on synthetic [PaySim](ml/README.md#results) data with known shortcuts, so its
   scores say nothing about real-world fraud.
-- The demo has one instance of each service and no database backups.
+- The demo has one instance of each service and no automatic database backups.
 
 ## Project layout
 
@@ -161,6 +163,18 @@ docs/             Design notes, API contracts and test reports
 ```
 
 ## Documentation
+
+Start with the part you care about:
+
+| Component | What's inside |
+| --- | --- |
+| [Backend](backend/README.md) | API, ledger guarantees, transfer lifecycle |
+| [Frontend](frontend/README.md) | Web app, pages, payment safety |
+| [Fraud service](ai-service/README.md) | Model serving over Kafka, failure behavior |
+| [Model training](ml/README.md) | Data, method, results and limits |
+| [Infrastructure](infrastructure/README.md) | Deployment, CI, security gates, monitoring |
+
+More detail:
 
 - [Technical reference](docs/reference.md): API endpoints, settings, accounting guarantees
 - [Event-driven design](docs/event-driven-architecture.md) and [fraud review](docs/fraud-review-architecture.md)
