@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: fraud }
+  template:
+    metadata:
+      labels: { app: fraud }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: fraud
+          image: ghcr.io/samir-bk/securepay-fraud:sha-2e511d07f6ff421185de4371e2ba92c114db6152
+          env:
+            - { name: FRAUD_DB_HOST, value: postgres.securepay.svc }
+            - { name: FRAUD_DB_DATABASE, value: securepay_risk }
+            - { name: FRAUD_DB_SSLMODE, value: verify-full }
+            - { name: FRAUD_DB_SSLROOTCERT, value: /ca/service-ca.crt }
+            - { name: FRAUD_DB_USER, value: securepay_risk_app }
+            - { name: FRAUD_DB_PASSWORD, valueFrom: { secretKeyRef: { name: db-risk-app, key: password } } }
+            - { name: FRAUD_MODEL_PATH, value: /models/model.joblib }
+            - { name: FRAUD_METADATA_PATH, value: /models/metadata.json }
+            # The service refuses to load files that don't match these fingerprints.
+            - { name: FRAUD_EXPECTED_SHA256, value: d41ae85a1fd765b2e4381cac3f3610045e62d6fb0de452cb1b4e7864613be747 }
+            - { name: FRAUD_EXPECTED_METADATA_SHA256, value: f4f8dc56f27494d3d003cc91679587d5703f56f074d8a421afa7b3a3ff08ee4d }
+            - { name: FRAUD_MODEL_VERSION, value: "1.0.0" }
+            - { name: FRAUD_POLICY_THRESHOLD, value: "0.25" }
+            - { name: FRAUD_KAFKA_ENABLED, value: "true" }
+            - { name: FRAUD_KAFKA_BOOTSTRAP_SERVERS, value: "kafka.securepay.svc:9093" }
+            - { name: FRAUD_KAFKA_SECURITY_PROTOCOL, value: SASL_SSL }
+            - { name: FRAUD_KAFKA_SSL_CA_LOCATION, value: /ca/service-ca.crt }
+            - { name: FRAUD_KAFKA_SASL_USERNAME, value: fraud }
+            - { name: FRAUD_KAFKA_SASL_PASSWORD, valueFrom: { secretKeyRef: { name: kafka-fraud, key: password } } }
+            - { name: FRAUD_KAFKA_GROUP_ID, value: securepay-fraud-assessor-v2 }
+            - { name: FRAUD_KAFKA_SHUTDOWN_TIMEOUT_SECONDS, value: "30" }
+          startupProbe:
+            httpGet: { path: /ready, port: 8000 }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /ready, port: 8000 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 150m, memory: 384Mi }
+            limits: { cpu: 750m, memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: models, mountPath: /models, readOnly: true }
+            - { name: ca, mountPath: /ca, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: models
+          persistentVolumeClaim: { claimName: fraud-models }
+        - name: ca
+          configMap: { name: service-ca }
+        - name: tmp
+          emptyDir: {}

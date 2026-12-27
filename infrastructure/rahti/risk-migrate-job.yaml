@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: risk-migrate
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: risk-migrate
+          image: ghcr.io/samir-bk/securepay-fraud:sha-2e511d07f6ff421185de4371e2ba92c114db6152
+          args: [python, -m, app.storage.migrate]
+          env:
+            - { name: FRAUD_DB_HOST, value: postgres.securepay.svc }
+            - { name: FRAUD_DB_DATABASE, value: securepay_risk }
+            - { name: FRAUD_DB_SSLMODE, value: verify-full }
+            - { name: FRAUD_DB_SSLROOTCERT, value: /ca/service-ca.crt }
+            - { name: FRAUD_DB_USER, value: securepay_risk_app }
+            - { name: FRAUD_DB_PASSWORD, valueFrom: { secretKeyRef: { name: db-risk-app, key: password } } }
+            - { name: FRAUD_DB_MIGRATION_USER, value: securepay_risk_migrator }
+            - { name: FRAUD_DB_MIGRATION_PASSWORD, valueFrom: { secretKeyRef: { name: db-risk-migration, key: password } } }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: ca, mountPath: /ca, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: ca
+          configMap: { name: service-ca }
+        - name: tmp
+          emptyDir: {}
