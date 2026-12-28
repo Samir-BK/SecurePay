@@ -11,7 +11,9 @@ import { EmptyState } from '@/components/EmptyState'
 import { ReviewRequestError } from '@/components/ReviewRequestError'
 import { FraudReviewSummary } from '@/components/FraudReviewSummary'
 import { FraudReviewDecisionDialog } from '@/components/FraudReviewDecisionDialog'
-import { PaymentSummary } from '@/components/PaymentSummary'
+import { DateTime } from '@/components/DateTime'
+import { Detail, DetailList, TechnicalDetails } from '@/components/DetailList'
+import { RiskScore } from '@/components/RiskScore'
 import { useFraudReview } from '@/hooks/useFraudReviews'
 import { useReviewDecision } from '@/hooks/useReviewDecision'
 import { usePageTitle } from '@/hooks/usePageTitle'
@@ -19,6 +21,7 @@ import { accountIdSchema } from '@/schemas/identifiers'
 import { formatProbability } from '@/schemas/fraud-review'
 import type { DecisionAction } from '@/schemas/fraud-review'
 import { formatMoney } from '@/utils/money'
+import { rejectionMessage } from '@/utils/transfer-errors'
 export function FraudReviewDetailsPage() {
   const { id: raw = '' } = useParams()
   return <Investigation key={raw.toLowerCase()} id={raw.toLowerCase()} />
@@ -121,59 +124,116 @@ function Investigation({ id }: { id: string }) {
           </Stack>
           <Paper variant="outlined" sx={{ p: 3 }}>
             <FraudReviewSummary review={query.data.review} />
-            <Typography sx={{ mt: 2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              Decision justification: {query.data.justification ?? 'No administrator decision'}
-            </Typography>
-            <Typography>Reviewer ID: {query.data.review.reviewerId ?? 'Not decided'}</Typography>
-            <Typography>Decided: {query.data.review.decidedAt ?? 'Not decided'}</Typography>
-            <Typography>
-              Execution attempts: {query.data.execution?.attempts ?? 'No execution intent'}
-            </Typography>
-            <Typography>
-              Next attempt: {query.data.execution?.nextAttemptAt ?? 'Not scheduled'}
-            </Typography>
-            <Typography>Applied: {query.data.execution?.appliedAt ?? 'Not applied'}</Typography>
-          </Paper>
-          <Paper variant="outlined" sx={{ p: 3, overflowWrap: 'anywhere' }}>
-            <Typography variant="h2">Original ML assessment</Typography>
-            <Typography>Outcome: Review required</Typography>
-            <Typography>
-              Fraud probability: {formatProbability(query.data.assessment.riskProbability)}
-            </Typography>
-            <Typography>
-              Decision threshold: {formatProbability(query.data.assessment.threshold)}
-            </Typography>
-            <Typography>Model version: {query.data.assessment.modelVersion}</Typography>
-            <Typography>Policy version: {query.data.assessment.policyVersion}</Typography>
-            <Typography>Assessment ID: {query.data.assessment.id}</Typography>
-            <Typography>Assessment generation: {query.data.assessment.generation}</Typography>
-            <Typography>Request event ID: {query.data.assessment.requestEventId}</Typography>
-            <Typography>Result event ID: {query.data.assessment.resultEventId}</Typography>
-            <Typography>Evidence schema: v{query.data.assessment.requestSchemaVersion}</Typography>
-            <Typography>
-              Sender balance snapshot:{' '}
-              {query.data.assessment.senderBalanceSnapshot === null
-                ? 'Not supplied (legacy evidence)'
-                : formatMoney(query.data.assessment.senderBalanceSnapshot)}
-            </Typography>
-            <Typography>
-              Recipient balance snapshot:{' '}
-              {query.data.assessment.recipientBalanceSnapshot === null
-                ? 'Not supplied (legacy evidence)'
-                : formatMoney(query.data.assessment.recipientBalanceSnapshot)}
-            </Typography>
-            <Typography>Received: {query.data.assessment.receivedAt}</Typography>
-            <Typography>Assessment deadline: {query.data.assessment.deadline}</Typography>
-            <Typography color="text.secondary">
-              Snapshots are pre-execution balances, not current available funds. Approval does not
-              extend the assessment deadline.
-            </Typography>
           </Paper>
           <Paper variant="outlined" sx={{ p: 3 }}>
             <Typography variant="h2" sx={{ mb: 2 }}>
-              Payment lifecycle
+              Decision
             </Typography>
-            <PaymentSummary payment={query.data.payment} />
+            <DetailList>
+              <Detail label="Decision justification">
+                {query.data.justification ?? 'No administrator decision'}
+              </Detail>
+              <Detail label="Decided">
+                {query.data.review.decidedAt ? (
+                  <DateTime value={query.data.review.decidedAt} />
+                ) : (
+                  'Not decided'
+                )}
+              </Detail>
+            </DetailList>
+            <TechnicalDetails>
+              <Detail label="Review ID">{query.data.review.id}</Detail>
+              <Detail label="Reviewer ID">{query.data.review.reviewerId ?? 'Not decided'}</Detail>
+              <Detail label="Execution attempts">
+                {query.data.execution?.attempts ?? 'No execution intent'}
+              </Detail>
+              <Detail label="Next attempt">
+                {query.data.execution?.nextAttemptAt ? (
+                  <DateTime value={query.data.execution.nextAttemptAt} />
+                ) : (
+                  'Not scheduled'
+                )}
+              </Detail>
+              <Detail label="Applied">
+                {query.data.execution?.appliedAt ? (
+                  <DateTime value={query.data.execution.appliedAt} />
+                ) : (
+                  'Not applied'
+                )}
+              </Detail>
+            </TechnicalDetails>
+          </Paper>
+          <Paper variant="outlined" sx={{ p: 3 }}>
+            <Typography variant="h2" sx={{ mb: 2 }}>
+              Original ML assessment
+            </Typography>
+            <RiskScore
+              score={query.data.assessment.riskProbability}
+              threshold={query.data.assessment.threshold}
+            />
+            <DetailList>
+              <Detail label="Fraud probability">
+                {formatProbability(query.data.assessment.riskProbability)}
+              </Detail>
+              <Detail label="Decision threshold">
+                {formatProbability(query.data.assessment.threshold)}
+              </Detail>
+              <Detail label="Outcome">Review required</Detail>
+              <Detail label="Sender balance snapshot">
+                {query.data.assessment.senderBalanceSnapshot === null
+                  ? 'Not supplied (legacy evidence)'
+                  : formatMoney(query.data.assessment.senderBalanceSnapshot)}
+              </Detail>
+              <Detail label="Recipient balance snapshot">
+                {query.data.assessment.recipientBalanceSnapshot === null
+                  ? 'Not supplied (legacy evidence)'
+                  : formatMoney(query.data.assessment.recipientBalanceSnapshot)}
+              </Detail>
+              <Detail label="Model version">{query.data.assessment.modelVersion}</Detail>
+              <Detail label="Policy version">{query.data.assessment.policyVersion}</Detail>
+              <Detail label="Received">
+                <DateTime value={query.data.assessment.receivedAt} />
+              </Detail>
+              <Detail label="Assessment deadline">
+                <DateTime value={query.data.assessment.deadline} />
+              </Detail>
+            </DetailList>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+              Snapshots are pre-execution balances, not current available funds. Approval does not
+              extend the assessment deadline.
+            </Typography>
+            <TechnicalDetails>
+              <Detail label="Assessment ID">{query.data.assessment.id}</Detail>
+              <Detail label="Assessment generation">{query.data.assessment.generation}</Detail>
+              <Detail label="Request event ID">{query.data.assessment.requestEventId}</Detail>
+              <Detail label="Result event ID">{query.data.assessment.resultEventId}</Detail>
+              <Detail label="Evidence schema">v{query.data.assessment.requestSchemaVersion}</Detail>
+            </TechnicalDetails>
+          </Paper>
+          <Paper variant="outlined" sx={{ p: 3 }}>
+            <Typography variant="h2" sx={{ mb: 2 }}>
+              Transfer
+            </Typography>
+            <DetailList>
+              <Detail label="Payment ID">{query.data.payment.id}</Detail>
+              <Detail label="From account">
+                {query.data.payment.sourceAccountId ?? 'Simulated funding source'}
+              </Detail>
+              <Detail label="To account">{query.data.payment.destinationAccountId}</Detail>
+              <Detail label="Completed">
+                {query.data.payment.completedAt ? (
+                  <DateTime value={query.data.payment.completedAt} />
+                ) : (
+                  'Not completed'
+                )}
+              </Detail>
+            </DetailList>
+            {query.data.payment.status === 'REJECTED' && (
+              <Alert severity="error" sx={{ mt: 2 }}>
+                Rejected payment. {rejectionMessage(query.data.payment.failureCode)} No completed
+                financial transaction was posted for this payment.
+              </Alert>
+            )}
           </Paper>
           {query.data.review.status === 'PENDING' && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>

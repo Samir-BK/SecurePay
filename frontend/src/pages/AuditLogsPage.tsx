@@ -4,6 +4,8 @@ import Button from '@mui/material/Button'
 import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
+import { DateTime } from '@/components/DateTime'
+import { Detail, DetailList, TechnicalDetails } from '@/components/DetailList'
 import { PageHeader } from '@/components/PageHeader'
 import { LoadingState } from '@/components/LoadingState'
 import { EmptyState } from '@/components/EmptyState'
@@ -91,37 +93,39 @@ function AuditHistory({ initialReview }: { initialReview: string }) {
               sx={{ listStyle: 'none', p: 0, m: 0 }}
             >
               {query.data.content.map((row) => (
-                <Paper
-                  component="li"
-                  key={row.id}
-                  variant="outlined"
-                  sx={{ p: 3, overflowWrap: 'anywhere' }}
-                >
-                  <Typography variant="h3" component="p">
-                    {row.action.replaceAll('_', ' ')}
-                  </Typography>
-                  <Typography>
-                    Recorded:{' '}
-                    <time dateTime={row.recordedAt}>
-                      {new Date(row.recordedAt).toLocaleString('en-IE')}
-                    </time>
-                  </Typography>
-                  <Typography>Audit ID: {row.id}</Typography>
-                  <Typography>Review ID: {row.reviewId}</Typography>
-                  <Typography>Payment ID: {row.paymentId}</Typography>
-                  <Typography>Assessment ID: {row.assessmentId}</Typography>
-                  <Typography>Source event ID: {row.sourceEventId}</Typography>
-                  <Typography>
-                    Actor: {row.actorType} · {row.actorId ?? 'No human actor'} ·{' '}
-                    {row.actorRole ?? 'No historical role'}
-                  </Typography>
-                  <Typography>
-                    Review transition: {row.previousStatus ?? 'Not previously present'} →{' '}
-                    {row.newStatus}
-                  </Typography>
-                  <Typography sx={{ whiteSpace: 'pre-wrap' }}>
-                    Justification: {row.justification ?? 'No decision justification'}
-                  </Typography>
+                <Paper component="li" key={row.id} variant="outlined" sx={{ p: 3 }}>
+                  <Stack
+                    direction="row"
+                    useFlexGap
+                    spacing={2}
+                    sx={{ flexWrap: 'wrap', justifyContent: 'space-between', mb: 2 }}
+                  >
+                    <Typography variant="h3" component="p">
+                      {row.action.replaceAll('_', ' ')}
+                    </Typography>
+                    <Typography color="text.secondary">
+                      <DateTime value={row.recordedAt} />
+                    </Typography>
+                  </Stack>
+                  <DetailList>
+                    <Detail label="Review transition">
+                      {row.previousStatus ?? 'Not previously present'} → {row.newStatus}
+                    </Detail>
+                    <Detail label="Actor">
+                      {row.actorType} · {row.actorRole ?? 'No historical role'}
+                    </Detail>
+                    <Detail label="Justification">
+                      {row.justification ?? 'No decision justification'}
+                    </Detail>
+                  </DetailList>
+                  <TechnicalDetails>
+                    <Detail label="Audit ID">{row.id}</Detail>
+                    <Detail label="Review ID">{row.reviewId}</Detail>
+                    <Detail label="Payment ID">{row.paymentId}</Detail>
+                    <Detail label="Assessment ID">{row.assessmentId}</Detail>
+                    <Detail label="Source event ID">{row.sourceEventId}</Detail>
+                    <Detail label="Actor ID">{row.actorId ?? 'No human actor'}</Detail>
+                  </TechnicalDetails>
                   <Button component={Link} to={`/admin/fraud-reviews/${row.reviewId}`}>
                     Investigate review
                   </Button>

@@ -218,6 +218,7 @@ test('real review rejection and correlated immutable audit history remain privat
     headers: { Authorization: `Bearer ${await adminToken(request)}` },
   })
   const model = ((await details.json()) as { assessment: { resultEventId: string } }).assessment
+  await page.getByText('Technical details').first().click()
   await expect(
     page.getByText(`Source event ID: ${model.resultEventId}`, { exact: true }).first(),
   ).toBeVisible()
