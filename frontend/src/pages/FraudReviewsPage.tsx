@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import Button from '@mui/material/Button'
 import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
+import Typography from '@mui/material/Typography'
 import { PageHeader } from '@/components/PageHeader'
 import { LoadingState } from '@/components/LoadingState'
 import { EmptyState } from '@/components/EmptyState'
@@ -69,6 +70,13 @@ export function FraudReviewsPage() {
               {query.data.content.map((review) => (
                 <Paper component="li" key={review.id} variant="outlined" sx={{ p: 3 }}>
                   <FraudReviewSummary review={review} />
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ mt: 1, overflowWrap: 'anywhere' }}
+                  >
+                    Payment {review.paymentId}
+                  </Typography>
                   <Button
                     component={Link}
                     to={`/admin/fraud-reviews/${review.id}`}

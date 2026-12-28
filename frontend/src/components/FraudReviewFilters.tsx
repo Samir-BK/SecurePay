@@ -50,7 +50,15 @@ export function FraudReviewFilters({
       <Stack
         component="form"
         aria-label={audit ? 'Audit filters' : 'Review filters'}
-        spacing={2}
+        sx={{
+          display: 'grid',
+          gap: 2,
+          gridTemplateColumns: {
+            xs: 'minmax(0, 1fr)',
+            sm: 'repeat(2, minmax(0, 1fr))',
+            lg: 'repeat(3, minmax(0, 1fr))',
+          },
+        }}
         onSubmit={(event) => {
           void handleSubmit(onApply)(event)
         }}
@@ -79,31 +87,23 @@ export function FraudReviewFilters({
             </TextField>
           )}
         />
-        <Stack
-          direction={{ xs: 'column', md: 'row' }}
-          sx={{ flexWrap: 'wrap' }}
-          useFlexGap
-          spacing={2}
-        >
-          {fields.map(([name = '', label = '']) => (
-            <TextField
-              key={name}
-              label={label}
-              {...field(name)}
-              error={!!errors[name]}
-              helperText={
-                errors[name]?.message ??
-                (name.endsWith('From')
-                  ? 'Inclusive; e.g. 2026-01-01T00:00:00Z'
-                  : name.endsWith('To')
-                    ? 'Exclusive upper bound'
-                    : 'UUID')
-              }
-              sx={{ flex: { xs: '0 1 auto', md: '1 1 200px' }, minWidth: 0 }}
-            />
-          ))}
-        </Stack>
-        <Stack direction="row" spacing={2}>
+        {fields.map(([name = '', label = '']) => (
+          <TextField
+            key={name}
+            label={label}
+            {...field(name)}
+            error={!!errors[name]}
+            helperText={
+              errors[name]?.message ??
+              (name.endsWith('From')
+                ? 'Inclusive; e.g. 2026-01-01T00:00:00Z'
+                : name.endsWith('To')
+                  ? 'Exclusive upper bound'
+                  : 'UUID')
+            }
+          />
+        ))}
+        <Stack direction="row" spacing={2} sx={{ gridColumn: '1 / -1' }}>
           <Button type="submit" variant="contained">
             Apply filters
           </Button>

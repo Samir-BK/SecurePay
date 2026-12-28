@@ -30,8 +30,13 @@ const owner: User = {
   status: 'ACTIVE',
   createdAt: review.createdAt,
 }
-const detail = `/admin/fraud-reviews/${review.id}`
-function setup(path = detail, initial: User | null = owner) {
+const detailPath = `/admin/fraud-reviews/${review.id}`
+// A label and value row, matched by its combined "Label: value" text.
+const row = (text: string) => (_: string, el: Element | null) =>
+  !!el?.hasAttribute('data-detail') && el.textContent === text
+const detail = (text: string) => screen.getByText(row(text))
+const findDetail = (text: string) => screen.findByText(row(text))
+function setup(path = detailPath, initial: User | null = owner) {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -96,7 +101,7 @@ beforeEach(() => {
   vi.mocked(accountsApi.list).mockResolvedValue([])
 })
 afterEach(() => sessionStorage.clear())
-it.each(['/admin/fraud-reviews', detail, '/admin/audit-logs'])(
+it.each(['/admin/fraud-reviews', detailPath, '/admin/audit-logs'])(
   'protects guest route %s',
   async (path) => {
     setup(path, null)
@@ -106,7 +111,7 @@ it.each(['/admin/fraud-reviews', detail, '/admin/audit-logs'])(
     expect(fraudReviewsApi.audits).not.toHaveBeenCalled()
   },
 )
-it.each(['/admin/fraud-reviews', detail, '/admin/audit-logs'])(
+it.each(['/admin/fraud-reviews', detailPath, '/admin/audit-logs'])(
   'denies customer route %s',
   async (path) => {
     setup(path, { ...owner, role: 'CUSTOMER' })
@@ -124,10 +129,10 @@ it('shows original assessment, precise money and independent lifecycle states', 
     assessment: { ...investigation.assessment, senderBalanceSnapshot: 9999999999999999999n },
   })
   setup()
-  expect(await screen.findByText('Fraud probability: 90%')).toBeVisible()
-  expect(screen.getByText('Decision threshold: 25%')).toBeVisible()
-  expect(screen.getByText('Model version: verified-test-model')).toBeVisible()
-  expect(screen.getByText('Execution: No execution intent')).toBeVisible()
+  expect(await findDetail('Fraud probability: 90%')).toBeVisible()
+  expect(detail('Decision threshold: 25%')).toBeVisible()
+  expect(detail('Model version: verified-test-model')).toBeVisible()
+  expect(detail('Execution: No execution intent')).toBeVisible()
   expect(screen.getAllByText(/€99,999,999,999,999,999.99/).length).toBeGreaterThan(0)
 })
 it('validates justification before confirming and does not equate approval with completion', async () => {
@@ -312,10 +317,8 @@ it('renders correlated audit details and treats justification as plain text', as
     ]),
   )
   setup(`/admin/audit-logs?reviewId=${review.id}`)
-  expect(await screen.findByText(/Source event ID:/)).toHaveTextContent(audit.sourceEventId)
-  expect(screen.getByText(/Justification:/)).toHaveTextContent(
-    '<script>PRIVATE_JUSTIFICATION</script>',
-  )
+  expect(await findDetail(`Source event ID: ${audit.sourceEventId}`)).toBeInTheDocument()
+  expect(detail('Justification: <script>PRIVATE_JUSTIFICATION</script>')).toBeVisible()
   expect(document.querySelector('script')).toBeNull()
   expect(fraudReviewsApi.audits).toHaveBeenCalledWith(
     expect.objectContaining({ reviewId: review.id }),
@@ -356,7 +359,7 @@ it('provides empty review and audit states', async () => {
 it('has no detectable accessibility violations in mobile investigation and confirmation', async () => {
   setViewport(390)
   setup()
-  await screen.findByText('Fraud probability: 90%')
+  await findDetail('Fraud probability: 90%')
   let result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })
   expect(result.violations).toEqual([])
   await userEvent.setup().click(screen.getByRole('button', { name: 'Reject review' }))
@@ -413,8 +416,8 @@ it('keeps final review and held execution distinct and hides new decision button
     execution: { stage: 'HELD', attempts: 5, nextAttemptAt: null, appliedAt: null },
   })
   setup()
-  expect(await screen.findByText('Execution: HELD')).toBeVisible()
-  expect(screen.getByText('Payment status: PENDING')).toBeVisible()
+  expect(await findDetail('Execution: HELD')).toBeVisible()
+  expect(detail('Payment status: PENDING')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Approve review' })).not.toBeInTheDocument()
 })
 it('rejects invalid correlated audit URL filters without API access', async () => {
@@ -455,6 +458,6 @@ it('shows a safe financial rejection reason without changing original ML evidenc
   expect(
     await screen.findByText(/An administrator rejected this payment after fraud review/),
   ).toBeVisible()
-  expect(screen.getByText('Outcome: Review required')).toBeVisible()
-  expect(screen.getByText('Execution: DONE')).toBeVisible()
+  expect(detail('Outcome: Review required')).toBeVisible()
+  expect(detail('Execution: DONE')).toBeVisible()
 })
