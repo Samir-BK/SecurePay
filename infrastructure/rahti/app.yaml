@@ -88,7 +88,7 @@ spec:
             - { name: backend-tmp, mountPath: /tmp }
             - { name: trust, mountPath: /trust, readOnly: true }
         - name: web
-          image: ghcr.io/samir-bk/securepay-frontend:sha-2e511d07f6ff421185de4371e2ba92c114db6152
+          image: ghcr.io/samir-bk/securepay-frontend:sha-eded2ecfe5b77629f3e3e89f236d7e812b97dc31
           ports:
             - containerPort: 8080
           readinessProbe:
