@@ -11,7 +11,7 @@ RUN git init -q . \
 RUN go get golang.org/x/net@v0.64.0
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFIPS140=v1.26.0 go build -trimpath -ldflags "-s -w" -o /out/plugin ./pkg
 
-FROM grafana/grafana:13.3.4@sha256:c6919b5b2ffb5faddc76c9080460a7048ae24b88978458248756841e510121b5
+FROM grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
 ARG TARGETARCH
 USER root
 # Only Prometheus is supported here; remove unused cloud/SQL/tracing backends, not scan evidence.
